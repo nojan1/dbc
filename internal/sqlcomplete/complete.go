@@ -22,6 +22,15 @@ type Dialect struct {
 	DefaultSchemas []string
 	// SystemSchemas are only offered when typed explicitly ("sys.").
 	SystemSchemas []string
+	// Reserved words must be quoted when used as identifiers. When nil,
+	// every keyword is treated as reserved.
+	Reserved []string
+	// LowerCaseIdents means unquoted identifiers fold to lower case (as in
+	// PostgreSQL), so names containing upper case must be quoted.
+	LowerCaseIdents bool
+	// QualifyFunctions means user-defined functions must be called with
+	// their schema (as in T-SQL).
+	QualifyFunctions bool
 }
 
 // Completion groups (tags)
@@ -57,6 +66,7 @@ type Completer struct {
 	Dialect  Dialect
 	Catalog  *protocol.Catalog
 	keywords map[string]bool
+	reserved map[string]bool
 }
 
 // New creates a completer.
@@ -65,7 +75,14 @@ func New(d Dialect, cat *protocol.Catalog) *Completer {
 	for _, k := range d.Keywords {
 		kw[strings.ToUpper(k)] = true
 	}
-	return &Completer{Dialect: d, Catalog: cat, keywords: kw}
+	rs := kw
+	if d.Reserved != nil {
+		rs = make(map[string]bool, len(d.Reserved))
+		for _, k := range d.Reserved {
+			rs[strings.ToUpper(k)] = true
+		}
+	}
+	return &Completer{Dialect: d, Catalog: cat, keywords: kw, reserved: rs}
 }
 
 // IsKeyword reports whether s is a dialect keyword.
@@ -176,7 +193,7 @@ func (c *Completer) candidates(cx *cursorCtx) []Candidate {
 		return c.relations(true)
 	case "UPDATE", "INTO", "TABLE", "TRUNCATE":
 		return c.relations(false)
-	case "EXEC", "EXECUTE", "PROCEDURE", "PROC":
+	case "EXEC", "EXECUTE", "PROCEDURE", "PROC", "CALL":
 		return append(c.objects("", TagProcs, protocol.KindProcedure), c.schemas()...)
 	case "USE", "DATABASE":
 		return c.databases()
@@ -222,7 +239,7 @@ func (c *Completer) qualified(cx *cursorCtx, prev string) []Candidate {
 	// schema.  -> objects in that schema
 	if len(q) == 1 && c.isSchema(last) {
 		switch prev {
-		case "EXEC", "EXECUTE":
+		case "EXEC", "EXECUTE", "CALL":
 			return c.objects(last, TagProcs, protocol.KindProcedure)
 		case "FROM", "JOIN", "APPLY":
 			return c.relationsIn(last, true)
@@ -262,6 +279,9 @@ func (c *Completer) isSchema(name string) bool {
 // searchSchemas lists schemas used for unqualified names, in order.
 func (c *Completer) searchSchemas() []string {
 	var s []string
+	if c.Catalog != nil && len(c.Catalog.SearchPath) > 0 {
+		return c.Catalog.SearchPath
+	}
 	if c.Catalog != nil && c.Catalog.DefaultSchema != "" {
 		s = append(s, c.Catalog.DefaultSchema)
 	}
@@ -333,7 +353,8 @@ func (c *Completer) quote(name string, partial string) string {
 	if strings.HasPrefix(partial, "[") || strings.HasPrefix(partial, `"`) || strings.HasPrefix(partial, "`") {
 		return c.Dialect.Quote(name)
 	}
-	if needsQuoting(name) || c.IsKeyword(name) {
+	if needsQuoting(name) || c.reserved[strings.ToUpper(name)] ||
+		(c.Dialect.LowerCaseIdents && strings.ToLower(name) != name) {
 		return c.Dialect.Quote(name)
 	}
 	return name
@@ -512,14 +533,23 @@ func (c *Completer) functionCands(partial string) []Candidate {
 	for _, f := range c.Dialect.Functions {
 		out = append(out, Candidate{Value: matchCase(f, partial) + "(", Description: "function", Tag: TagFunctions})
 	}
-	// user-defined scalar functions need their schema in T-SQL
 	if c.Catalog != nil {
+		seen := map[string]bool{}
 		for _, o := range c.Catalog.Objects {
-			if o.Kind == protocol.KindFunction && c.inSearchPath(o.Schema) && o.Schema != "" {
-				out = append(out, Candidate{
-					Value:       c.quote(o.Schema, "") + "." + c.quote(o.Name, "") + "(",
-					Description: "function", Tag: TagFunctions,
-				})
+			if o.Kind != protocol.KindFunction || !c.inSearchPath(o.Schema) {
+				continue
+			}
+			v := c.quote(o.Name, "") + "("
+			if c.Dialect.QualifyFunctions {
+				// user-defined scalar functions need their schema in T-SQL
+				if o.Schema == "" {
+					continue
+				}
+				v = c.quote(o.Schema, "") + "." + v
+			}
+			if !seen[v] {
+				seen[v] = true
+				out = append(out, Candidate{Value: v, Description: "function", Tag: TagFunctions})
 			}
 		}
 	}

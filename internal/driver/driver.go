@@ -11,6 +11,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nojan1/dbc/internal/config"
@@ -39,19 +40,43 @@ type Driver interface {
 	Dialect() sqlcomplete.Dialect
 }
 
-var registry = map[string]Driver{}
+// Opener is implemented by drivers that need to configure the *sql.DB
+// themselves (e.g. to install a notice handler) instead of using sql.Open.
+type Opener interface {
+	OpenDB(dsn string) (*sql.DB, error)
+}
 
-// Register makes a driver available. It panics on duplicates.
-func Register(d Driver) {
+// Open opens a database for the driver.
+func Open(d Driver, dsn string) (*sql.DB, error) {
+	if o, ok := d.(Opener); ok {
+		return o.OpenDB(dsn)
+	}
+	return sql.Open(d.SQLDriverName(), dsn)
+}
+
+var (
+	registry = map[string]Driver{}
+	aliases  = map[string]string{}
+)
+
+// Register makes a driver available, optionally under alternative names.
+// It panics on duplicates.
+func Register(d Driver, alias ...string) {
 	if _, dup := registry[d.Name()]; dup {
 		panic("driver registered twice: " + d.Name())
 	}
 	registry[d.Name()] = d
+	for _, a := range alias {
+		aliases[a] = d.Name()
+	}
 }
 
-// Get looks up a driver by name.
+// Get looks up a driver by name or alias.
 func Get(name string) (Driver, error) {
-	d, ok := registry[name]
+	if canon, ok := aliases[strings.ToLower(name)]; ok {
+		name = canon
+	}
+	d, ok := registry[strings.ToLower(name)]
 	if !ok {
 		return nil, fmt.Errorf("unsupported driver %q (available: %v)", name, Names())
 	}

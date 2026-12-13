@@ -136,6 +136,15 @@ func Tokenize(src string) []Token {
 		case r == '`':
 			end, ok := scanQuoted(src, i, '`')
 			emit(Quoted, end, !ok)
+		case r == '$' && dollarTag(src[i:]) != "":
+			// PostgreSQL dollar quoting: $$...$$ or $tag$...$tag$
+			tag := dollarTag(src[i:])
+			j := strings.Index(src[i+len(tag):], tag)
+			if j < 0 {
+				emit(String, len(src), true)
+			} else {
+				emit(String, i+len(tag)+j+len(tag), false)
+			}
 		case unicode.IsDigit(r):
 			j := i + size
 			for j < len(src) && (src[j] >= '0' && src[j] <= '9' || src[j] == '.') {
@@ -219,4 +228,20 @@ func IsSeparatorLine(line, sep string) bool {
 		}
 	}
 	return true
+}
+
+// dollarTag returns the opening "$tag$" at the start of s, or "".
+func dollarTag(s string) string {
+	for j := 1; j < len(s); j++ {
+		c := s[j]
+		switch {
+		case c == '$':
+			return s[:j+1]
+		case c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80:
+		case c >= '0' && c <= '9' && j > 1:
+		default:
+			return ""
+		}
+	}
+	return ""
 }

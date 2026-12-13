@@ -28,9 +28,30 @@
       nixosModules.default = import ./nix/module.nix mkDbc;
 
       # Evaluates NixOS configurations using the module (no VM needed).
-      checks.x86_64-linux.nixos-module = import ./nix/module-test.nix {
-        inherit nixpkgs;
-        module = self.nixosModules.default;
+      checks.x86_64-linux = {
+        nixos-module = import ./nix/module-test.nix {
+          inherit nixpkgs;
+          module = self.nixosModules.default;
+        };
+
+        # Runs the test suite against a throwaway PostgreSQL server.
+        postgres-integration =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in
+          (mkDbc pkgs).overrideAttrs (old: {
+            pname = "dbc-postgres-integration";
+            nativeCheckInputs = (old.nativeCheckInputs or [ ]) ++ [
+              pkgs.postgresql
+              pkgs.postgresqlTestHook
+            ];
+            # postgresqlTestHook exports PGHOST/PGUSER/PGDATABASE (after this
+            # runs); pgx fills in whatever the DSN leaves out from them.
+            preCheck = (old.preCheck or "") + ''
+              export DBC_TEST_POSTGRES_DSN="application_name=dbc-test"
+            '';
+            checkFlags = [ "-run=Postgres" ];
+          });
       };
 
       devShells = forAllSystems (pkgs: {

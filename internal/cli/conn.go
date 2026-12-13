@@ -44,7 +44,9 @@ func newConnAddCmd() *cobra.Command {
 		Example: `  dbc conn add prod --host db.example.com --user app --database Sales --ask-password
   dbc conn add local --host 'localhost\SQLEXPRESS' --user sa --password-cmd 'pass show db/local'
   dbc conn add dev --host 127.0.0.1 --port 1433 --user sa --param encrypt=disable
-  dbc conn add raw --dsn 'sqlserver://sa:secret@localhost?database=master'`,
+  dbc conn add raw --dsn 'sqlserver://sa:secret@localhost?database=master'
+  dbc conn add pg --driver postgres --host localhost --user app --database app --password-cmd 'pass show db/pg'
+  dbc conn add pglocal --driver postgres --host /run/postgresql --database mydb`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
@@ -62,9 +64,7 @@ func newConnAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if c.DSN == "" && c.Host == "" {
-				return errors.New("either --host or --dsn is required")
-			}
+			c.Driver = drv.Name()
 			if c.Password != "" && c.PasswordCmd != "" {
 				return errors.New("--password and --password-cmd are mutually exclusive")
 			}

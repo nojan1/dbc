@@ -127,12 +127,13 @@ func num(v any) int64 {
 
 func (mssqlDriver) Dialect() sqlcomplete.Dialect {
 	return sqlcomplete.Dialect{
-		Keywords:       mssqlKeywords,
-		Functions:      mssqlFunctions,
-		Quote:          func(s string) string { return "[" + strings.ReplaceAll(s, "]", "]]") + "]" },
-		BatchSeparator: "GO",
-		DefaultSchemas: []string{"dbo"},
-		SystemSchemas:  []string{"sys", "INFORMATION_SCHEMA"},
+		Keywords:         mssqlKeywords,
+		Functions:        mssqlFunctions,
+		Quote:            func(s string) string { return "[" + strings.ReplaceAll(s, "]", "]]") + "]" },
+		BatchSeparator:   "GO",
+		DefaultSchemas:   []string{"dbo"},
+		SystemSchemas:    []string{"sys", "INFORMATION_SCHEMA"},
+		QualifyFunctions: true,
 	}
 }
 

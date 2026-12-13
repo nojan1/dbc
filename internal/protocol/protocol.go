@@ -15,7 +15,7 @@ import (
 // Version is bumped whenever the wire format changes incompatibly. A client
 // that finds a daemon with another version asks it to shut down and spawns a
 // fresh one.
-const Version = 2
+const Version = 3
 
 // Ops
 const (
@@ -66,12 +66,15 @@ type Response struct {
 // Catalog describes the objects in the session's current database, used for
 // completion and describing tables.
 type Catalog struct {
-	Database      string    `json:"database"`
-	DefaultSchema string    `json:"default_schema,omitempty"`
-	Databases     []string  `json:"databases,omitempty"`
-	Schemas       []string  `json:"schemas,omitempty"`
-	Objects       []Object  `json:"objects"`
-	Loaded        time.Time `json:"loaded"`
+	Database      string `json:"database"`
+	DefaultSchema string `json:"default_schema,omitempty"`
+	// SearchPath, when set, lists the schemas searched for unqualified
+	// names in order (PostgreSQL's search_path).
+	SearchPath []string  `json:"search_path,omitempty"`
+	Databases  []string  `json:"databases,omitempty"`
+	Schemas    []string  `json:"schemas,omitempty"`
+	Objects    []Object  `json:"objects"`
+	Loaded     time.Time `json:"loaded"`
 }
 
 // Object kinds

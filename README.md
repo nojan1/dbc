@@ -10,8 +10,8 @@ even an open transaction) carries over from one call to the next. Idle
 sessions are closed after a timeout, and the daemon exits by itself once
 nothing is left open. One daemon per user serves all connections.
 
-Supported databases: **Microsoft SQL Server** (PostgreSQL and MySQL planned;
-see [Adding a driver](#adding-a-driver)).
+Supported databases: **Microsoft SQL Server** and **PostgreSQL** (MySQL
+planned; see [Adding a driver](#adding-a-driver)).
 
 ## Quick start
 
@@ -24,6 +24,10 @@ dbc query prod "SELECT TOP 5 name, create_date FROM sys.tables"
 dbc q prod -o json "SELECT * FROM dbo.Customers WHERE Id = 42" | jq .
 dbc q prod -f script.sql             # GO batch separators are supported
 echo "SELECT @@VERSION" | dbc q prod -o plain --no-header
+
+# PostgreSQL works the same way
+dbc conn add app --driver postgres --host localhost --user app --database app --password-cmd 'pass show db/app'
+dbc q app "SELECT * FROM users LIMIT 5"
 
 # 3. See what's open
 dbc status
@@ -86,7 +90,8 @@ prod:Sales> SELECT c.Name, o.Total
 ```
 
 - Statements can span several lines. Enter runs the statement once it ends
-  with `;` or with a line containing only `GO` (or `GO n`).
+  with `;` (SQL Server also accepts a line containing only `GO` or `GO n`).
+  PostgreSQL `$$ … $$` bodies may contain `;`.
 - **Tab completion** is context aware and uses metadata (schemas, tables,
   views, columns with types, procedures, functions, databases) that the
   daemon caches per connection:
@@ -154,6 +159,23 @@ SQL Server specifics: `--host 'server\INSTANCE'` selects a named instance, and
 any [go-mssqldb parameter](https://github.com/microsoft/go-mssqldb#connection-parameters-and-dsn)
 can be passed with `--param`, e.g. `--param encrypt=disable` or
 `--param TrustServerCertificate=true`.
+
+PostgreSQL specifics (`--driver postgres`, or `pg`/`postgresql`):
+
+- A `--host` starting with `/` is a unix socket directory, e.g.
+  `--host /run/postgresql` (peer authentication, no password needed).
+  Without `--host`, the usual `PGHOST`/socket defaults apply.
+- Any [libpq connection parameter](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PARAMKEYWORDS)
+  can be passed with `--param`, e.g. `--param sslmode=require`. `~/.pgpass`
+  and the `PG*` environment variables of the daemon are honoured as well.
+- Several statements can be sent at once; each one's rows and command tag
+  (`INSERT 0 3`, `CREATE TABLE`, …) are shown, as are `RAISE NOTICE`
+  messages. Errors are shown psql-style with `LINE n:` and a caret.
+- Ctrl-C sends a cancel request to the server: the session, and an open
+  transaction (now aborted, as in psql), survive.
+- Completion follows the session's `search_path`; `SET search_path` refreshes
+  it. Mixed-case names are offered quoted (`"Users"`); type `"U` to complete
+  them.
 
 ## Output
 
@@ -283,6 +305,10 @@ nix develop          # go, gopls
 go test ./...
 go build .
 
+# PostgreSQL integration tests run when a server is given (nix flake check
+# runs them against a throwaway server):
+DBC_TEST_POSTGRES_DSN='postgres://postgres@localhost/postgres' go test ./internal/driver
+
 # A fake in-memory database ("--driver fake") for trying out the CLI and the
 # interactive mode without a server:
 go build -tags fakedb -o /tmp/dbc-fake .
@@ -298,7 +324,7 @@ internal/catalog    table listing / describe shared by CLI and REPL
 internal/client     talks to the daemon, spawns it on demand
 internal/daemon     session manager + unix socket server
 internal/protocol   request/response types, runtime paths
-internal/driver     database adapters (driver.go: interface, mssql.go)
+internal/driver     database adapters (driver.go: interface, mssql.go, postgres.go)
 internal/output     table / plain / json rendering
 internal/repl       interactive mode (line editing, meta commands, pager)
 internal/sqlcomplete  SQL tokenizer + context-aware completion (pure, unit tested)
@@ -338,5 +364,7 @@ type Driver interface {
 ```
 
 `driver.ScanResultSet` and `driver.GenericValue` cover the common work. A
-basic `Execute` is `QueryContext` followed by a `NextResultSet` loop. Then add
-the driver's import, and update `vendorHash`.
+basic `Execute` is `QueryContext` followed by a `NextResultSet` loop. A driver
+that needs to configure the `*sql.DB` itself can also implement
+`driver.Opener` (postgres.go does, for notices and cancellation). Then add the
+driver's import, and update `vendorHash`.

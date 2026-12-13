@@ -98,8 +98,12 @@ func Run(cfg *config.File, cl *client.Client, name string, opts Options) error {
 	var rd reader
 	if r.tty {
 		rd = r.newLineEditor()
-		fmt.Fprintf(r.out, "Connected to %s (%s). End statements with ; or %s, \\? for help, \\q to quit.\n",
-			r.name, r.drv.Name(), orDefault(r.dialect.BatchSeparator, ";"))
+		end := ";"
+		if r.dialect.BatchSeparator != "" {
+			end = "; or " + r.dialect.BatchSeparator
+		}
+		fmt.Fprintf(r.out, "Connected to %s (%s). End statements with %s, \\? for help, \\q to quit.\n",
+			r.name, r.drv.Name(), end)
 	} else {
 		rd = &lineReader{r: bufio.NewReader(os.Stdin), complete: r.isComplete}
 	}
@@ -148,13 +152,6 @@ func ExitCode(err error) (int, bool) {
 		return int(e), true
 	}
 	return 0, false
-}
-
-func orDefault(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
 }
 
 // connect switches the REPL to a connection, opening its session.
@@ -453,7 +450,7 @@ func (r *REPL) highlight(line []rune) string {
 func sqlcompleteTouchesSchema(sql string) bool {
 	for _, t := range sqlcomplete.Tokenize(sql) {
 		switch t.Upper() {
-		case "CREATE", "ALTER", "DROP", "USE", "RENAME", "SP_RENAME":
+		case "CREATE", "ALTER", "DROP", "USE", "RENAME", "SP_RENAME", "SEARCH_PATH":
 			return true
 		}
 	}

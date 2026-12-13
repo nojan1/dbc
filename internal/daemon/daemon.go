@@ -395,12 +395,12 @@ func (s *Server) withSession(ctx context.Context, req *protocol.Request, fn func
 	return &protocol.Response{Result: &protocol.Result{Connected: connected}}
 }
 
-var schemaChangeRe = regexp.MustCompile(`(?i)\b(CREATE|ALTER|DROP|USE|RENAME|sp_rename)\b`)
+var schemaChangeRe = regexp.MustCompile(`(?i)\b(CREATE|ALTER|DROP|USE|RENAME|sp_rename|SEARCH_PATH)\b`)
 
 func touchesSchema(sql string) bool { return schemaChangeRe.MatchString(sql) }
 
 func (sess *session) open(ctx context.Context) error {
-	db, err := sql.Open(sess.driver.SQLDriverName(), sess.dsn)
+	db, err := dbdriver.Open(sess.driver, sess.dsn)
 	if err != nil {
 		return err
 	}
