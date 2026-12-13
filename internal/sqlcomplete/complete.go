@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/protocol"
 )
 
 // Dialect holds the engine specific bits the completer needs.

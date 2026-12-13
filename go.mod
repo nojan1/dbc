@@ -1,4 +1,4 @@
-module dbc
+module github.com/nojan1/dbc
 
 go 1.26.0
 

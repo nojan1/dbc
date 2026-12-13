@@ -16,8 +16,8 @@ import (
 	"github.com/golang-sql/sqlexp"
 	mssql "github.com/microsoft/go-mssqldb"
 
-	"dbc/internal/config"
-	"dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/config"
+	"github.com/nojan1/dbc/internal/protocol"
 )
 
 func init() { Register(mssqlDriver{}) }

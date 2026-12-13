@@ -25,9 +25,9 @@ import (
 	"strings"
 	"time"
 
-	"dbc/internal/config"
-	"dbc/internal/protocol"
-	"dbc/internal/sqlcomplete"
+	"github.com/nojan1/dbc/internal/config"
+	"github.com/nojan1/dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/sqlcomplete"
 )
 
 func init() {

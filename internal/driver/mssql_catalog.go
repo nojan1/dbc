@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"dbc/internal/protocol"
-	"dbc/internal/sqlcomplete"
+	"github.com/nojan1/dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/sqlcomplete"
 )
 
 // Note: no SET statements here; they would leak into the user's session.

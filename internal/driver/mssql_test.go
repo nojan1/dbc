@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"dbc/internal/config"
+	"github.com/nojan1/dbc/internal/config"
 )
 
 func TestMSSQLDSN(t *testing.T) {

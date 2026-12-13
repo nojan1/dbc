@@ -10,9 +10,9 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"dbc/internal/client"
-	"dbc/internal/config"
-	"dbc/internal/output"
+	"github.com/nojan1/dbc/internal/client"
+	"github.com/nojan1/dbc/internal/config"
+	"github.com/nojan1/dbc/internal/output"
 )
 
 func newQueryCmd() *cobra.Command {

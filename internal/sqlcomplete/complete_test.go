@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/protocol"
 )
 
 var testDialect = Dialect{

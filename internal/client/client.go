@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"dbc/internal/config"
-	"dbc/internal/driver"
-	"dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/config"
+	"github.com/nojan1/dbc/internal/driver"
+	"github.com/nojan1/dbc/internal/protocol"
 )
 
 // Client sends requests to the daemon.

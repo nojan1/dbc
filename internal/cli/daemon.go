@@ -11,11 +11,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"dbc/internal/client"
-	"dbc/internal/config"
-	"dbc/internal/daemon"
-	"dbc/internal/output"
-	"dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/client"
+	"github.com/nojan1/dbc/internal/config"
+	"github.com/nojan1/dbc/internal/daemon"
+	"github.com/nojan1/dbc/internal/output"
+	"github.com/nojan1/dbc/internal/protocol"
 )
 
 func newStatusCmd() *cobra.Command {

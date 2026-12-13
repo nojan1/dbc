@@ -11,7 +11,7 @@ import (
 
 	"github.com/mattn/go-runewidth"
 
-	"dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/protocol"
 )
 
 // Formats

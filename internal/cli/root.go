@@ -9,9 +9,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"dbc/internal/client"
-	"dbc/internal/config"
-	"dbc/internal/output"
+	"github.com/nojan1/dbc/internal/client"
+	"github.com/nojan1/dbc/internal/config"
+	"github.com/nojan1/dbc/internal/output"
 )
 
 // exitError carries an exit code without printing anything further.

@@ -222,15 +222,15 @@ only your user can reach the open sessions.
 ## Nix / NixOS
 
 ```sh
-nix run github:OWNER/dbc -- --help
-nix profile install github:OWNER/dbc
+nix run github:nojan1/dbc -- --help
+nix profile install github:nojan1/dbc
 ```
 
 As a flake input, with the NixOS module:
 
 ```nix
 {
-  inputs.dbc.url = "github:OWNER/dbc";
+  inputs.dbc.url = "github:nojan1/dbc";
 
   outputs = { nixpkgs, dbc, ... }: {
     nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {

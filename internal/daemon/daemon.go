@@ -27,8 +27,8 @@ import (
 	"syscall"
 	"time"
 
-	dbdriver "dbc/internal/driver"
-	"dbc/internal/protocol"
+	dbdriver "github.com/nojan1/dbc/internal/driver"
+	"github.com/nojan1/dbc/internal/protocol"
 )
 
 type session struct {

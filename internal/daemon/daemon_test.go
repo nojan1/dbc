@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"dbc/internal/config"
-	dbdriver "dbc/internal/driver"
-	"dbc/internal/protocol"
-	"dbc/internal/sqlcomplete"
+	"github.com/nojan1/dbc/internal/config"
+	dbdriver "github.com/nojan1/dbc/internal/driver"
+	"github.com/nojan1/dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/sqlcomplete"
 )
 
 // --- a tiny in-memory database/sql driver that records session state ---

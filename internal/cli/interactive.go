@@ -5,9 +5,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"dbc/internal/config"
-	"dbc/internal/output"
-	"dbc/internal/repl"
+	"github.com/nojan1/dbc/internal/config"
+	"github.com/nojan1/dbc/internal/output"
+	"github.com/nojan1/dbc/internal/repl"
 )
 
 type replFlags struct {

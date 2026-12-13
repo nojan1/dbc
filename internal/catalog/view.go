@@ -6,8 +6,8 @@ import (
 	"path"
 	"strings"
 
-	"dbc/internal/protocol"
-	"dbc/internal/sqlcomplete"
+	"github.com/nojan1/dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/sqlcomplete"
 )
 
 // Objects lists tables and views (or, with routines, procedures and

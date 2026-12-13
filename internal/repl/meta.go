@@ -7,10 +7,10 @@ import (
 	"os/exec"
 	"strings"
 
-	"dbc/internal/catalog"
-	"dbc/internal/output"
-	"dbc/internal/protocol"
-	"dbc/internal/sqlcomplete"
+	"github.com/nojan1/dbc/internal/catalog"
+	"github.com/nojan1/dbc/internal/output"
+	"github.com/nojan1/dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/sqlcomplete"
 )
 
 const helpText = `SQL: end a statement with ; or a line containing only GO (T-SQL), then Enter.

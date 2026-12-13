@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"dbc/internal/cli"
+	"github.com/nojan1/dbc/internal/cli"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".

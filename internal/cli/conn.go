@@ -12,11 +12,11 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"dbc/internal/client"
-	"dbc/internal/config"
-	"dbc/internal/driver"
-	"dbc/internal/output"
-	"dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/client"
+	"github.com/nojan1/dbc/internal/config"
+	"github.com/nojan1/dbc/internal/driver"
+	"github.com/nojan1/dbc/internal/output"
+	"github.com/nojan1/dbc/internal/protocol"
 )
 
 func newConnCmd() *cobra.Command {
