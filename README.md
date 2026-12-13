@@ -23,6 +23,7 @@ dbc conn add prod --host db.example.com --user app --database Sales --ask-passwo
 dbc query prod "SELECT TOP 5 name, create_date FROM sys.tables"
 dbc q prod -o json "SELECT * FROM dbo.Customers WHERE Id = 42" | jq .
 dbc q prod -f script.sql             # GO batch separators are supported
+gunzip -c dump.sql.gz | dbc q prod -f -   # "-f -" reads the script from stdin
 echo "SELECT @@VERSION" | dbc q prod -o plain --no-header
 
 # PostgreSQL works the same way

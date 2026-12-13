@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -93,24 +94,41 @@ multiple result sets yield consecutive JSON documents (jq handles this).`,
 }
 
 func readSQL(args []string, file string) (string, error) {
+	stdinTTY := term.IsTerminal(int(os.Stdin.Fd()))
 	switch {
 	case len(args) > 0 && file != "":
 		return "", errors.New("give SQL either as arguments or with --file, not both")
 	case len(args) > 0:
 		return strings.Join(args, " "), nil
 	case file == "-":
-		b, err := io.ReadAll(os.Stdin)
-		return string(b), err
-	case file != "":
-		b, err := os.ReadFile(file)
-		return string(b), err
-	case !term.IsTerminal(int(os.Stdin.Fd())):
-		b, err := io.ReadAll(os.Stdin)
-		if err == nil && strings.TrimSpace(string(b)) == "" {
-			return "", errors.New("no SQL given on stdin")
+		if stdinTTY {
+			fmt.Fprintln(os.Stderr, "reading SQL from stdin, end with Ctrl-D")
 		}
-		return string(b), err
+		return readSQLFrom(os.Stdin, "stdin")
+	case file != "":
+		f, err := os.Open(file)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		return readSQLFrom(f, file)
+	case !stdinTTY:
+		return readSQLFrom(os.Stdin, "stdin")
 	default:
 		return "", errors.New("no SQL given (pass it as an argument, with --file, or on stdin)")
 	}
+}
+
+// readSQLFrom reads a whole script, dropping a UTF-8 byte order mark (common
+// in files saved by SSMS and other Windows tools).
+func readSQLFrom(r io.Reader, what string) (string, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return "", fmt.Errorf("reading %s: %w", what, err)
+	}
+	sql := strings.TrimPrefix(string(b), "\uFEFF")
+	if strings.TrimSpace(sql) == "" {
+		return "", fmt.Errorf("no SQL in %s", what)
+	}
+	return sql, nil
 }
