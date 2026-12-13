@@ -1,0 +1,342 @@
+# dbc
+
+A command line tool for querying databases through **named connections**
+that stay open between calls.
+
+The first query on a connection spawns a small background daemon that holds
+the database session. Later calls reuse it, so you skip the TCP/TLS/login cost
+on every invocation, and session state (temp tables, `SET` options, `USE`,
+even an open transaction) carries over from one call to the next. Idle
+sessions are closed after a timeout, and the daemon exits by itself once
+nothing is left open. One daemon per user serves all connections.
+
+Supported databases: **Microsoft SQL Server** (PostgreSQL and MySQL planned;
+see [Adding a driver](#adding-a-driver)).
+
+## Quick start
+
+```sh
+# 1. Define a connection once
+dbc conn add prod --host db.example.com --user app --database Sales --ask-password
+
+# 2. Query it (the daemon starts automatically)
+dbc query prod "SELECT TOP 5 name, create_date FROM sys.tables"
+dbc q prod -o json "SELECT * FROM dbo.Customers WHERE Id = 42" | jq .
+dbc q prod -f script.sql             # GO batch separators are supported
+echo "SELECT @@VERSION" | dbc q prod -o plain --no-header
+
+# 3. See what's open
+dbc status
+```
+
+## Tables and columns
+
+```sh
+dbc tables prod                     # tables and views (aliases: ls, dt)
+dbc tables prod 'sales.*'           # glob on name or schema.name; plain text = substring
+dbc tables prod -r usp_             # procedures and functions instead
+dbc tables prod --system sys.       # include sys / INFORMATION_SCHEMA
+dbc describe prod dbo.Customers     # columns, types, nullability (aliases: desc, d)
+dbc desc prod orders -o json
+```
+
+These read the metadata the daemon caches per connection (the same data used
+for completion). `--refresh` reloads it from the database.
+
+## Shell completion
+
+The completion scripts complete commands, flags and connection names. They
+also complete **SQL inside `dbc query`** (keywords, tables, columns, aliases,
+`alias.`/`schema.` prefixes) and table names for `dbc describe`/`dbc tables`,
+using the daemon's cached metadata:
+
+```sh
+dbc q prod "SELECT * FROM Cu<Tab>                 # quoted SQL, one argument
+dbc q prod "SELECT * FROM Customers c WHERE c.<Tab>   # columns via the alias
+dbc q prod select name from Cu<Tab>               # or unquoted words
+dbc desc prod Or<Tab>
+```
+
+| Shell | Notes |
+| --- | --- |
+| zsh | Works inside the open quote and keeps it open. The menu shows just the completed name and its type. Matching is case-sensitive unless you configure `matcher-list`. |
+| fish | Works natively and matches case-insensitively. A unique match closes the quote; just keep typing, since the arguments are joined back into one statement. |
+| bash | Needs the bash-completion package (on by default on NixOS). A unique match closes the quote, and you can keep typing as with fish. Matching is case-sensitive. For multiple matches inside a quote bash lists whole statements; add `set completion-prefix-display-length 3` to `~/.inputrc` to abbreviate the shared part. |
+
+Limitations: only the text *before* the cursor is visible to shell completion
+(`SELECT c.<Tab> FROM Customers c` cannot see the alias yet; type the `FROM`
+first or use `dbc i`). For connections using `--password-cmd`, tables and
+columns are only completed while the session is open in the daemon, because
+completion never runs the password command. Keywords always complete.
+
+Installing: the Nix package installs completions for all three shells. Otherwise:
+`source <(dbc completion bash)`, `dbc completion zsh > "${fpath[1]}/_dbc"`,
+`dbc completion fish > ~/.config/fish/completions/dbc.fish`.
+
+## Interactive mode
+
+```sh
+dbc i prod                    # or: dbc interactive prod, or dbc q prod (no SQL)
+```
+
+```
+prod:Sales> SELECT c.Name, o.Total
+         -> FROM dbo.Customers c JOIN dbo.Orders o ON o.CustomerId = c.CustomerId
+         -> WHERE o.Total > 100;
+```
+
+- Statements can span several lines. Enter runs the statement once it ends
+  with `;` or with a line containing only `GO` (or `GO n`).
+- **Tab completion** is context aware and uses metadata (schemas, tables,
+  views, columns with types, procedures, functions, databases) that the
+  daemon caches per connection:
+  - after `FROM`/`JOIN`/`UPDATE`/`INTO`: tables, views and schemas;
+    `sales.` lists that schema's objects;
+  - in `SELECT`/`WHERE`/`ON`/`SET`/`ORDER BY`/...: columns of the tables
+    used in the statement (even if the `FROM` comes after the cursor), plus
+    aliases, functions and keywords;
+  - `alias.` and `table.` complete that table's columns;
+  - `INSERT INTO t (` completes t's columns, `EXEC` completes procedures,
+    and `USE` completes databases;
+  - keywords follow the case you type (`sel` gives `select`); names that
+    need it are bracketed (`[Order Details]`).
+- Syntax highlighting, persistent history (`~/.local/state/dbc/history`,
+  Ctrl-R to search), and emacs or vi keys (honours `~/.inputrc`, `$if dbc`).
+- Output that does not fit the terminal goes through `$DBC_PAGER`, `$PAGER`
+  or `less -SRFX` (`\pager` toggles this, and `--no-pager` turns it off).
+- Ctrl-C cancels the running query, and Ctrl-D or `\q` quits.
+- The session lives in the daemon. It is the same session `dbc query` uses,
+  so temp tables or an open transaction stay available after you leave.
+- Metadata is cached by the daemon and reloaded automatically after DDL or
+  `USE`. Run `\refresh` after schema changes made elsewhere.
+
+Meta commands:
+
+| Command | |
+| --- | --- |
+| `\?` / `help` | help |
+| `\q` / `quit` / `exit` | quit |
+| `\c NAME` | switch to another connection |
+| `\l` | list connections |
+| `\dt [PATTERN]` | list tables and views (`*`/`?` wildcards or substring) |
+| `\df [PATTERN]` | list procedures and functions |
+| `\d NAME` | describe a table or view |
+| `\o [table\|plain\|json]` | show or set the output format |
+| `\timing` | toggle timing |
+| `\pager` | toggle the pager |
+| `\refresh` | reload completion metadata |
+| `\i FILE` | run a SQL file |
+
+When stdin is not a terminal (`dbc i prod < script.sql`), statements are
+read and run one at a time without line editing. The exit status is 1 if
+any statement failed.
+
+## Connections
+
+```sh
+dbc conn add NAME [flags]     # --host --port --user --database --param k=v ...
+dbc conn list                 # also shows which ones are open in the daemon
+dbc conn show NAME            # password masked
+dbc conn test NAME            # connect (or verify the open session)
+dbc conn rm NAME...           # also closes the open session
+```
+
+Ways to supply the password:
+
+| Flag | Stored | Notes |
+| --- | --- | --- |
+| `--ask-password` | in config (plain text, mode 0600) | prompts once at `add` time |
+| `--password X` | in config (plain text, mode 0600) | ends up in shell history |
+| `--password-cmd 'pass show db/prod'` | only the command | run by the CLI, on your terminal, **only when a session has to be opened**, not on every query |
+| `--dsn 'sqlserver://…'` | the full DSN | overrides all other fields |
+
+SQL Server specifics: `--host 'server\INSTANCE'` selects a named instance, and
+any [go-mssqldb parameter](https://github.com/microsoft/go-mssqldb#connection-parameters-and-dsn)
+can be passed with `--param`, e.g. `--param encrypt=disable` or
+`--param TrustServerCertificate=true`.
+
+## Output
+
+`-o table` (default), `-o plain` or `-o json`. The default can be changed
+with `dbc config set output json` or `$DBC_OUTPUT`.
+
+- **table**: aligned, numbers right-aligned, `NULL` shown as `NULL`.
+  `-w N` truncates wide cells.
+- **plain**: tab-separated with a header row (`--no-header` drops it). Tabs,
+  newlines and backslashes inside values are escaped (`\t`, `\n`, `\\`), so
+  every row is one line.
+- **json**: an array of objects per result set, keys in column order.
+  Numbers (including `DECIMAL`/`MONEY`) stay exact JSON numbers. Several
+  result sets give several consecutive JSON documents, which `jq` reads
+  natively.
+
+Result sets go to stdout. Messages (PRINT output, `(n rows affected)` in table
+mode, and errors) go to stderr, in the order the server produced them. The
+exit status is 1 if the server reported any error.
+
+## Sessions and the daemon
+
+```sh
+dbc status                    # open sessions, idle time, time until close
+dbc disconnect NAME | --all   # close sessions now
+dbc daemon stop               # close everything and stop the daemon
+dbc daemon log                # path of the daemon log
+dbc q NAME --no-daemon "..."  # one-off direct connection (or DBC_NO_DAEMON=1)
+```
+
+Idle timeouts:
+
+- Each session closes after being idle for its timeout: the per-connection
+  `--idle-timeout`, otherwise the global setting (default `15m`, changed with
+  `dbc config set idle_timeout 30m`).
+- The daemon exits once it has no sessions and has had no requests for the
+  global idle timeout.
+
+Things to know:
+
+- Each named connection has **exactly one** database session, so calls on the
+  same connection run one at a time. Different connections run in parallel.
+- Because the session persists, an uncommitted `BEGIN TRAN` stays open until
+  you commit it, the session times out (the server rolls it back), or you run
+  `dbc disconnect`.
+- Ctrl-C on the CLI cancels the running query in the daemon. `--timeout 30s`
+  sets a deadline.
+- If the server drops the connection, the next call reconnects
+  transparently. It only retries when the driver reports that nothing was
+  sent, so statements are never run twice.
+- Editing a connection (`conn add --force`) changes its fingerprint, and the
+  daemon then re-opens the session with the new settings.
+- If the binary is upgraded with a new wire protocol, the CLI replaces the old
+  daemon automatically.
+
+## Files
+
+| What | Where |
+| --- | --- |
+| Config (connections, settings) | `$XDG_CONFIG_HOME/dbc/config.json` (override with `$DBC_CONFIG`) |
+| Socket, lock, log | `$XDG_RUNTIME_DIR/dbc/` (falls back to `/tmp/dbc-$UID/`; override with `$DBC_RUNTIME_DIR`) |
+
+The runtime directory is created with mode 0700 and the socket with 0600, so
+only your user can reach the open sessions.
+
+## Nix / NixOS
+
+```sh
+nix run github:OWNER/dbc -- --help
+nix profile install github:OWNER/dbc
+```
+
+As a flake input, with the NixOS module:
+
+```nix
+{
+  inputs.dbc.url = "github:OWNER/dbc";
+
+  outputs = { nixpkgs, dbc, ... }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      modules = [
+        dbc.nixosModules.default
+        {
+          programs.dbc = {
+            enable = true;
+            # Shell completion (commands, connection names, SQL tables and
+            # columns). All default to true:
+            # enableBashIntegration = true;
+            # enableZshIntegration = true;
+            # enableFishIntegration = true;
+            # package = dbc.packages.x86_64-linux.default;
+          };
+        }
+      ];
+    };
+  };
+}
+```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `programs.dbc.enable` | `false` | installs `dbc` |
+| `programs.dbc.package` | this flake's package | the package to use |
+| `programs.dbc.enableBashIntegration` | `true` | registers bash completion (bash-completion loads it lazily on first Tab; needs `programs.bash.completion.enable`, the NixOS default) |
+| `programs.dbc.enableZshIntegration` | `true` | adds `_dbc` to zsh's `fpath` (needs `programs.zsh.enable` and `enableCompletion`) |
+| `programs.dbc.enableFishIntegration` | `true` | adds the fish completion to `vendor_completions.d` (needs `programs.fish.enable`) |
+
+Completion files are installed only for the enabled integrations (the binary
+itself is installed without them), so `enableBashIntegration = false` really
+turns bash completion off. The module warns when an integration cannot take
+effect because the shell's own completion support is disabled.
+
+Without the module, use the overlay (`nixpkgs.overlays = [ dbc.overlays.default ]`
+and `environment.systemPackages = [ pkgs.dbc ]`), which installs all completion
+files. For home-manager: `home.packages = [ dbc.packages.${system}.default ];`.
+
+`nix flake check` evaluates the module in several NixOS configurations
+(`nix/module-test.nix`).
+
+When Go dependencies change, update `vendorHash` in `nix/package.nix`: set it
+to `lib.fakeHash`, run `nix build`, and copy the hash it reports.
+
+## Development
+
+```sh
+nix develop          # go, gopls
+go test ./...
+go build .
+
+# A fake in-memory database ("--driver fake") for trying out the CLI and the
+# interactive mode without a server:
+go build -tags fakedb -o /tmp/dbc-fake .
+/tmp/dbc-fake conn add demo --driver fake --host x && /tmp/dbc-fake i demo
+```
+
+Layout:
+
+```
+main.go
+internal/cli        cobra commands (completion.go: shell scripts + SQL hook)
+internal/catalog    table listing / describe shared by CLI and REPL
+internal/client     talks to the daemon, spawns it on demand
+internal/daemon     session manager + unix socket server
+internal/protocol   request/response types, runtime paths
+internal/driver     database adapters (driver.go: interface, mssql.go)
+internal/output     table / plain / json rendering
+internal/repl       interactive mode (line editing, meta commands, pager)
+internal/sqlcomplete  SQL tokenizer + context-aware completion (pure, unit tested)
+internal/config     connection store
+nix/package.nix     the package
+nix/module.nix      NixOS module (programs.dbc)
+nix/module-test.nix evaluation test for the module (part of nix flake check)
+```
+
+### How a query flows
+
+1. The CLI connects to the socket. If that fails, it starts `dbc daemon run`
+   detached (`setsid`) and waits for the socket to appear. A lock file makes
+   sure only one daemon wins if several CLIs race.
+2. It sends `{op: query, conn, fingerprint, sql}`, **without credentials**.
+3. If the daemon already has a session with that fingerprint, it runs the SQL.
+   If not, it answers `need_dsn`. The CLI then resolves the password (running
+   `password_cmd` if configured) and resends once with the DSN.
+4. Values are converted to JSON-safe types in the daemon and rendered by the
+   CLI.
+
+### Adding a driver
+
+Implement `driver.Driver` in `internal/driver/<name>.go` and call `Register`
+from `init`:
+
+```go
+type Driver interface {
+    Name() string                    // "postgres"
+    SQLDriverName() string           // database/sql name, e.g. "pgx"
+    DefaultPort() int
+    BuildDSN(c *config.Connection, password string) (string, error)
+    Execute(ctx context.Context, conn *sql.Conn, query string) (*protocol.Result, error)
+    Catalog(ctx context.Context, conn *sql.Conn) (*protocol.Catalog, error) // for completion
+    Dialect() sqlcomplete.Dialect // keywords, functions, identifier quoting
+}
+```
+
+`driver.ScanResultSet` and `driver.GenericValue` cover the common work. A
+basic `Execute` is `QueryContext` followed by a `NextResultSet` loop. Then add
+the driver's import, and update `vendorHash`.

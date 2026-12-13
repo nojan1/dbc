@@ -1,0 +1,116 @@
+package cli
+
+import (
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+
+	"dbc/internal/client"
+	"dbc/internal/config"
+	"dbc/internal/output"
+)
+
+func newQueryCmd() *cobra.Command {
+	var (
+		formatFlag string
+		file       string
+		noHeader   bool
+		quiet      bool
+		maxWidth   int
+		timeout    time.Duration
+		noDaemon   bool
+	)
+	cmd := &cobra.Command{
+		Use:     "query NAME [SQL]",
+		Aliases: []string{"q", "exec"},
+		Short:   "Run SQL on a named connection",
+		Long: `Run SQL on a named connection.
+
+The SQL is taken from the arguments, from --file, or from stdin. Without any
+of these on a terminal, an interactive session starts (see 'dbc i'). All result
+sets are printed; messages (PRINT output, row counts, errors) go to stderr.
+The exit status is 1 if the server reported any error.
+
+With --output json, each result set is printed as a JSON array of objects;
+multiple result sets yield consecutive JSON documents (jq handles this).`,
+		Example: `  dbc query prod "SELECT TOP 10 * FROM sys.tables"
+  dbc q prod -o json "SELECT name, create_date FROM sys.databases" | jq .
+  dbc q prod -f migration.sql
+  echo "SELECT @@VERSION" | dbc q prod -o plain --no-header`,
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: completeQueryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := args[0]
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+			format, err := resolveFormat(formatFlag, cfg)
+			if err != nil {
+				return err
+			}
+			if len(args) == 1 && file == "" && term.IsTerminal(int(os.Stdin.Fd())) {
+				return runInteractive(cfg, name, replFlags{format: format, maxWidth: maxWidth})
+			}
+			sql, err := readSQL(args[1:], file)
+			if err != nil {
+				return err
+			}
+			cl, err := newClient(cfg)
+			if err != nil {
+				return err
+			}
+			if os.Getenv("DBC_NO_DAEMON") != "" {
+				noDaemon = true
+			}
+			res, err := cl.Query(cfg, name, sql, client.QueryOptions{Timeout: timeout, NoDaemon: noDaemon})
+			if res != nil {
+				opts := output.Options{Format: format, NoHeader: noHeader, MaxWidth: maxWidth}
+				if werr := output.WriteResult(os.Stdout, os.Stderr, res, opts, quiet || format != output.Table); werr != nil {
+					return werr
+				}
+				if err == nil && res.HasErrors() {
+					return exitError{1}
+				}
+			}
+			return err
+		},
+	}
+	f := cmd.Flags()
+	outputFlag(cmd, &formatFlag)
+	f.StringVarP(&file, "file", "f", "", "read SQL from file ('-' for stdin)")
+	f.BoolVar(&noHeader, "no-header", false, "omit column headers (table, plain)")
+	f.BoolVarP(&quiet, "quiet", "q", false, "do not print row counts")
+	f.IntVarP(&maxWidth, "max-width", "w", 0, "truncate table cells to this width (0 = no limit)")
+	f.DurationVarP(&timeout, "timeout", "t", 0, "cancel the query after this long (0 = no limit)")
+	f.BoolVar(&noDaemon, "no-daemon", false, "connect directly for this call, bypassing the daemon")
+	return cmd
+}
+
+func readSQL(args []string, file string) (string, error) {
+	switch {
+	case len(args) > 0 && file != "":
+		return "", errors.New("give SQL either as arguments or with --file, not both")
+	case len(args) > 0:
+		return strings.Join(args, " "), nil
+	case file == "-":
+		b, err := io.ReadAll(os.Stdin)
+		return string(b), err
+	case file != "":
+		b, err := os.ReadFile(file)
+		return string(b), err
+	case !term.IsTerminal(int(os.Stdin.Fd())):
+		b, err := io.ReadAll(os.Stdin)
+		if err == nil && strings.TrimSpace(string(b)) == "" {
+			return "", errors.New("no SQL given on stdin")
+		}
+		return string(b), err
+	default:
+		return "", errors.New("no SQL given (pass it as an argument, with --file, or on stdin)")
+	}
+}
