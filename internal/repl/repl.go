@@ -420,7 +420,11 @@ func (r *REPL) complete(line []rune, cursor int) readline.Completions {
 	for i, c := range res.Candidates {
 		vals[i] = readline.Completion{Value: lead + c.Value, Display: c.Value, Description: c.Description, Tag: c.Tag}
 	}
-	comps := readline.CompleteRaw(vals).NoSpace('.', '(')
+	// No NoSpace(...): readline applies it to every candidate and, when a
+	// space is typed after an inserted one, cuts its last character even if
+	// that is not one of the suffixes ("Users" + space -> "User ").
+	// readline does not append a space after completions anyway.
+	comps := readline.CompleteRaw(vals)
 	comps.PREFIX = src[ws:cur]
 	return comps
 }
