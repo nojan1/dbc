@@ -71,7 +71,7 @@ multiple result sets yield consecutive JSON documents (jq handles this).`,
 	f := cmd.Flags()
 	outputFlag(cmd, &formatFlag)
 	f.StringVarP(&file, "file", "f", "", "read SQL from file ('-' for stdin)")
-	f.BoolVar(&noHeader, "no-header", false, "omit column headers (table, plain)")
+	f.BoolVar(&noHeader, "no-header", false, "omit column headers (table, plain, csv)")
 	f.BoolVarP(&quiet, "quiet", "q", false, "do not print row counts")
 	f.IntVarP(&maxWidth, "max-width", "w", 0, "truncate table cells to this width (0 = no limit)")
 	f.DurationVarP(&timeout, "timeout", "t", 0, "cancel the query after this long (0 = no limit)")

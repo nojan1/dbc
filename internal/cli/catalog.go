@@ -85,7 +85,7 @@ The list comes from metadata cached in the daemon; --refresh reloads it.`,
 		},
 	}
 	outputFlag(cmd, &formatFlag)
-	cmd.Flags().BoolVar(&noHeader, "no-header", false, "omit column headers (table, plain)")
+	cmd.Flags().BoolVar(&noHeader, "no-header", false, "omit column headers (table, plain, csv)")
 	cmd.Flags().BoolVarP(&routines, "routines", "r", false, "list procedures and functions instead")
 	cmd.Flags().BoolVar(&system, "system", false, "include system schemas")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "reload metadata from the database")

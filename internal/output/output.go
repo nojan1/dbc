@@ -1,4 +1,4 @@
-// Package output renders result sets as table, plain (TSV) or JSON.
+// Package output renders result sets as table, plain (TSV), CSV or JSON.
 package output
 
 import (
@@ -19,10 +19,11 @@ const (
 	Table = "table"
 	Plain = "plain"
 	JSON  = "json"
+	CSV   = "csv"
 )
 
 // Formats lists the supported formats.
-var Formats = []string{Table, Plain, JSON}
+var Formats = []string{Table, Plain, CSV, JSON}
 
 // Options tweak rendering.
 type Options struct {
@@ -43,7 +44,7 @@ func Validate(format string) error {
 }
 
 // Write renders all result sets to w. Multiple sets are separated by a blank
-// line (table, plain) or emitted as consecutive JSON documents (json).
+// line (table, plain, csv) or emitted as consecutive JSON documents (json).
 func Write(w io.Writer, sets []protocol.ResultSet, opts Options) error {
 	for i, rs := range sets {
 		if err := WriteOne(w, rs, i == 0, opts); err != nil {
@@ -61,6 +62,8 @@ func WriteOne(w io.Writer, rs protocol.ResultSet, first bool, opts Options) erro
 	switch opts.Format {
 	case Plain:
 		return writePlain(w, rs, opts)
+	case CSV:
+		return writeCSV(w, rs, opts)
 	case JSON:
 		return writeJSON(w, rs)
 	default:
@@ -208,6 +211,55 @@ func writePlain(w io.Writer, rs protocol.ResultSet, opts Options) error {
 	}
 	_, err := w.Write(buf.Bytes())
 	return err
+}
+
+// writeCSV writes RFC 4180 CSV with LF line endings. As in PostgreSQL's
+// COPY ... CSV, NULL is an empty field and an empty string is "", so the two
+// stay distinguishable.
+func writeCSV(w io.Writer, rs protocol.ResultSet, opts Options) error {
+	var buf bytes.Buffer
+	if !opts.NoHeader {
+		for i, c := range rs.Columns {
+			if i > 0 {
+				buf.WriteByte(',')
+			}
+			buf.WriteString(csvField(c.Name, true))
+		}
+		buf.WriteByte('\n')
+	}
+	for _, row := range rs.Rows {
+		for i, v := range row {
+			if i > 0 {
+				buf.WriteByte(',')
+			}
+			switch x := v.(type) {
+			case nil:
+			case string:
+				buf.WriteString(csvField(x, true))
+			default:
+				buf.WriteString(csvField(cell(x, noEscaper), false))
+			}
+		}
+		buf.WriteByte('\n')
+	}
+	_, err := w.Write(buf.Bytes())
+	return err
+}
+
+var noEscaper = strings.NewReplacer()
+
+// csvField quotes s if needed; quoteEmpty marks an empty string as "".
+func csvField(s string, quoteEmpty bool) string {
+	if s == "" {
+		if quoteEmpty {
+			return `""`
+		}
+		return ""
+	}
+	if strings.ContainsAny(s, ",\"\r\n") || s[0] == ' ' || s[len(s)-1] == ' ' {
+		return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
+	}
+	return s
 }
 
 // jsonKeys makes column names usable as unique object keys.

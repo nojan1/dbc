@@ -131,7 +131,7 @@ Meta commands:
 | `\dt [PATTERN]` | list tables and views (`*`/`?` wildcards or substring) |
 | `\df [PATTERN]` | list procedures and functions |
 | `\d NAME` | describe a table or view |
-| `\o [table\|plain\|json]` | show or set the output format |
+| `\o [table\|plain\|csv\|json]` | show or set the output format |
 | `\timing` | toggle timing |
 | `\pager` | toggle the pager |
 | `\refresh` | reload completion metadata |
@@ -268,7 +268,7 @@ editor) and `\edit NAME`.
 
 ## Output
 
-`-o table` (default), `-o plain` or `-o json`. The default can be changed
+`-o table` (default), `-o plain`, `-o csv` or `-o json`. The default can be changed
 with `dbc config set output json` or `$DBC_OUTPUT`.
 
 - **table**: aligned, numbers right-aligned, `NULL` shown as `NULL`.
@@ -276,6 +276,10 @@ with `dbc config set output json` or `$DBC_OUTPUT`.
 - **plain**: tab-separated with a header row (`--no-header` drops it). Tabs,
   newlines and backslashes inside values are escaped (`\t`, `\n`, `\\`), so
   every row is one line.
+- **csv**: RFC 4180 with a header row (`--no-header` drops it) and LF line
+  endings; fields are quoted only when needed. As in PostgreSQL's
+  `COPY ... CSV`, NULL is an empty field and an empty string is `""`.
+  Several result sets are separated by a blank line.
 - **json**: an array of objects per result set, keys in column order.
   Numbers (including `DECIMAL`/`MONEY`) stay exact JSON numbers. Several
   result sets give several consecutive JSON documents, which `jq` reads
@@ -421,7 +425,7 @@ internal/client     talks to the daemon, spawns it on demand
 internal/daemon     session manager + unix socket server
 internal/protocol   request/response types, runtime paths
 internal/driver     database adapters (driver.go: interface, mssql.go, postgres.go, mysql.go)
-internal/output     table / plain / json rendering
+internal/output     table / plain / csv / json rendering
 internal/repl       interactive mode (line editing, meta commands, pager)
 internal/saved      saved queries: files, settings, parameter rendering
 internal/sqlcomplete  SQL tokenizer + context-aware completion (pure, unit tested)

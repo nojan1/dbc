@@ -27,7 +27,7 @@ Meta commands:
   \dt [PATTERN]        list tables and views (PATTERN may use * and ?)
   \df [PATTERN]        list procedures and functions
   \d NAME              describe a table or view
-  \o [FORMAT]          show or set output format: table, plain, json
+  \o [FORMAT]          show or set output format: table, plain, csv, json
   \timing              toggle query timing
   \pager               toggle paging of long output
   \refresh             reload table/column metadata for completion
