@@ -10,6 +10,7 @@ import (
 	"github.com/nojan1/dbc/internal/catalog"
 	"github.com/nojan1/dbc/internal/output"
 	"github.com/nojan1/dbc/internal/protocol"
+	"github.com/nojan1/dbc/internal/saved"
 	"github.com/nojan1/dbc/internal/sqlcomplete"
 )
 
@@ -30,7 +31,13 @@ Meta commands:
   \timing              toggle query timing
   \pager               toggle paging of long output
   \refresh             reload table/column metadata for completion
-  \i FILE              run SQL from a file`
+  \i FILE              run SQL from a file
+
+Saved queries (see 'dbc saved --help'):
+  \saved [PATTERN]     list saved queries
+  \run NAME [P=V ...]  run one on this connection; asks for missing parameters
+  \save NAME           save the last statement (opens $EDITOR)
+  \edit NAME           create or change a saved query in $EDITOR`
 
 var metaCommands = []sqlcomplete.Candidate{
 	{Value: `\q`, Description: "quit"},
@@ -45,6 +52,10 @@ var metaCommands = []sqlcomplete.Candidate{
 	{Value: `\pager`, Description: "toggle pager"},
 	{Value: `\refresh`, Description: "reload completion metadata"},
 	{Value: `\i`, Description: "run file"},
+	{Value: `\saved`, Description: "list saved queries"},
+	{Value: `\run`, Description: "run a saved query"},
+	{Value: `\save`, Description: "save the last statement"},
+	{Value: `\edit`, Description: "edit a saved query"},
 }
 
 // meta runs a backslash command.
@@ -140,6 +151,28 @@ func (r *REPL) meta(text string) (quit, ok bool) {
 			return false, false
 		}
 		return false, r.execute(string(b))
+	case `\saved`:
+		list, err := saved.List()
+		if err != nil {
+			r.printError(err.Error())
+			return false, false
+		}
+		rs := protocol.ResultSet{Columns: cols("name", "description", "parameters", "connection")}
+		for _, q := range list {
+			if arg != "" && !strings.Contains(strings.ToLower(q.Name), strings.ToLower(arg)) {
+				continue
+			}
+			var specs []string
+			for _, p := range q.Params {
+				specs = append(specs, p.Spec())
+			}
+			rs.Rows = append(rs.Rows, []any{q.Name, nullable(q.Description), nullable(strings.Join(specs, ", ")), nullable(q.Connection)})
+		}
+		r.printSet(rs)
+	case `\run`:
+		return false, r.runSaved(arg)
+	case `\save`, `\edit`:
+		return false, r.editSaved(cmd, args)
 	default:
 		r.printError(fmt.Sprintf("unknown command %s (\\? for help)", cmd))
 		return false, false
@@ -201,11 +234,27 @@ func (r *REPL) completeMeta(src string) sqlcomplete.Result {
 			for _, f := range output.Formats {
 				cands = append(cands, sqlcomplete.Candidate{Value: f, Tag: "formats"})
 			}
+		case `\run`, `\edit`, `\save`:
+			list, _ := saved.List()
+			for _, q := range list {
+				cands = append(cands, sqlcomplete.Candidate{Value: q.Name, Description: q.Description, Tag: "saved queries"})
+			}
 		case `\d`, `\describe`, `\dt`, `\df`:
 			// Reuse SQL completion as if after FROM.
 			c := r.completer()
 			res := c.Complete("SELECT * FROM "+partial, len("SELECT * FROM ")+len(partial))
 			return res
+		}
+	}
+	if len(fields) >= 2 && fields[0] == `\run` && (len(fields) > 2 || endsInSpace) && !strings.Contains(partial, "=") {
+		if q, err := saved.Load(fields[1]); err == nil {
+			for _, p := range q.Params {
+				desc := p.Type
+				if !p.Required() {
+					desc += ", optional"
+				}
+				cands = append(cands, sqlcomplete.Candidate{Value: p.Name + "=", Description: desc, Tag: "parameters"})
+			}
 		}
 	}
 	out := cands[:0]
@@ -215,6 +264,85 @@ func (r *REPL) completeMeta(src string) sqlcomplete.Result {
 		}
 	}
 	return sqlcomplete.Result{Prefix: partial, Candidates: out}
+}
+
+// runSaved runs a saved query on the current connection.
+func (r *REPL) runSaved(arg string) bool {
+	words, err := saved.SplitArgs(arg)
+	if err != nil || len(words) == 0 {
+		r.printError(`usage: \run NAME [PARAM=VALUE ...]`)
+		return false
+	}
+	q, err := saved.Load(words[0])
+	if err != nil {
+		r.printError(err.Error())
+		return false
+	}
+	conn, params, err := saved.SplitRunArgs(words[1:])
+	if err == nil && conn != "" {
+		err = fmt.Errorf("%q: parameters are NAME=VALUE (\\run uses the current connection; switch with \\c)", conn)
+	}
+	if err == nil && r.tty && len(q.Missing(params)) > 0 {
+		err = saved.Prompt(q, params, os.Stdin, r.out)
+	}
+	var sql string
+	if err == nil {
+		sql, err = q.Render(saved.Target{Driver: r.drv.Name(), Dialect: r.dialect}, params)
+	}
+	if err != nil {
+		r.printError(err.Error())
+		return false
+	}
+	return r.run(sql)
+}
+
+// editSaved implements \save NAME (the last statement) and \edit NAME.
+func (r *REPL) editSaved(cmd string, args []string) bool {
+	if len(args) != 1 {
+		r.printError("usage: " + cmd + " NAME")
+		return false
+	}
+	if !r.tty {
+		r.printError(cmd + " needs a terminal (it opens an editor)")
+		return false
+	}
+	name := args[0]
+	exists := saved.Exists(name)
+	var text string
+	switch {
+	case cmd == `\save` && exists:
+		r.printError(fmt.Sprintf("saved query %q already exists; change it with \\edit %s", name, name))
+		return false
+	case cmd == `\save` && strings.TrimSpace(r.lastSQL) == "":
+		r.printError("nothing to save yet: run a statement first")
+		return false
+	case cmd == `\save`:
+		text = saved.Template(r.name, r.lastSQL)
+	case exists:
+		p, err := saved.Path(name)
+		if err == nil {
+			var b []byte
+			b, err = os.ReadFile(p)
+			text = string(b)
+		}
+		if err != nil {
+			r.printError(err.Error())
+			return false
+		}
+	default:
+		text = saved.Template(r.name, "")
+	}
+	lexFor := func(q *saved.Query) sqlcomplete.Lex { return r.dialect.Lex }
+	q, warnings, err := saved.Edit(name, text, !exists && cmd != `\save`, lexFor, os.Stdin, r.out)
+	if err != nil {
+		r.printError(err.Error())
+		return false
+	}
+	for _, w := range warnings {
+		fmt.Fprintln(r.errw, "warning:", w)
+	}
+	fmt.Fprintf(r.out, "saved query %q to %s\n", name, q.Path)
+	return true
 }
 
 // runPager pipes text through $DBC_PAGER, $PAGER or "less -SRFX".

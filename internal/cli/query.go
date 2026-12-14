@@ -62,24 +62,10 @@ multiple result sets yield consecutive JSON documents (jq handles this).`,
 			if err != nil {
 				return err
 			}
-			cl, err := newClient(cfg)
-			if err != nil {
-				return err
-			}
-			if os.Getenv("DBC_NO_DAEMON") != "" {
-				noDaemon = true
-			}
-			res, err := cl.Query(cfg, name, sql, client.QueryOptions{Timeout: timeout, NoDaemon: noDaemon})
-			if res != nil {
-				opts := output.Options{Format: format, NoHeader: noHeader, MaxWidth: maxWidth}
-				if werr := output.WriteResult(os.Stdout, os.Stderr, res, opts, quiet || format != output.Table); werr != nil {
-					return werr
-				}
-				if err == nil && res.HasErrors() {
-					return exitError{1}
-				}
-			}
-			return err
+			return runSQL(cfg, name, sql, runOptions{
+				format: format, noHeader: noHeader, quiet: quiet, maxWidth: maxWidth,
+				timeout: timeout, noDaemon: noDaemon,
+			})
 		},
 	}
 	f := cmd.Flags()
@@ -91,6 +77,38 @@ multiple result sets yield consecutive JSON documents (jq handles this).`,
 	f.DurationVarP(&timeout, "timeout", "t", 0, "cancel the query after this long (0 = no limit)")
 	f.BoolVar(&noDaemon, "no-daemon", false, "connect directly for this call, bypassing the daemon")
 	return cmd
+}
+
+type runOptions struct {
+	format   string
+	noHeader bool
+	quiet    bool
+	maxWidth int
+	timeout  time.Duration
+	noDaemon bool
+}
+
+// runSQL runs SQL on a connection and prints the result. The exit status is
+// 1 if the server reported an error.
+func runSQL(cfg *config.File, name, sql string, o runOptions) error {
+	cl, err := newClient(cfg)
+	if err != nil {
+		return err
+	}
+	if os.Getenv("DBC_NO_DAEMON") != "" {
+		o.noDaemon = true
+	}
+	res, err := cl.Query(cfg, name, sql, client.QueryOptions{Timeout: o.timeout, NoDaemon: o.noDaemon})
+	if res != nil {
+		opts := output.Options{Format: o.format, NoHeader: o.noHeader, MaxWidth: o.maxWidth}
+		if werr := output.WriteResult(os.Stdout, os.Stderr, res, opts, o.quiet || o.format != output.Table); werr != nil {
+			return werr
+		}
+		if err == nil && res.HasErrors() {
+			return exitError{1}
+		}
+	}
+	return err
 }
 
 func readSQL(args []string, file string) (string, error) {

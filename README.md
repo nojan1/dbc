@@ -214,6 +214,58 @@ MySQL / MariaDB specifics (`--driver mysql`, or `mariadb`):
 - Completion covers the current database (`USE` refreshes it); other
   databases are offered as `db.` prefixes.
 
+## Saved queries
+
+Saved queries are `.sql` files in `~/.config/dbc/queries/` (next to the
+config file, or `$DBC_QUERIES_DIR`). Settings are `-- key: value` comment
+lines at the top; parameters are used as `:name`:
+
+```sql
+-- description: Orders for a customer since a date
+-- connection: prod
+-- param: customer text
+-- param: since date = 2026-01-01
+-- param: statuses list<text> = open,closed
+-- param: min number?
+SELECT Id, Status, Total FROM Orders
+WHERE Customer = :customer AND Created >= :since AND Status IN :statuses
+  AND (:min IS NULL OR Total >= :min)
+```
+
+```sh
+dbc saved edit orders/by-customer        # create or change it in $VISUAL / $EDITOR
+dbc saved add active -d "Active sessions" --connection prod "SELECT ..."   # or -f FILE / stdin
+dbc saved list [PATTERN]                 # name, description, parameters, connection
+dbc saved show NAME | rm NAME
+
+dbc run orders/by-customer customer=42                   # default connection
+dbc run orders/by-customer staging "customer=O'Brien" -o json
+dbc run orders/by-customer customer=42 --dry-run         # print the SQL instead
+```
+
+- Arguments with `=` are parameters; another argument picks the connection.
+  Missing required parameters are asked for on a terminal. Tab completes
+  query names, parameter names (with types) and connections.
+- Values are checked against their type and inserted as literals of the
+  connection's dialect: `int`, `number`, `bool`, `date`, `timestamp`,
+  `text` (quoted and escaped, `N'..'` on SQL Server), `ident` (a quoted
+  name, `schema.table` allowed), `list<int|number|text|date>` for
+  `IN :name`, and `raw` (inserted unchecked: use with care). `?` makes a
+  parameter optional (NULL when not given); `= value` gives a default.
+- `:name` inside strings, comments, quoted names and PostgreSQL `$$` bodies
+  is left alone, as is `::type`. A `:name` without a `-- param:` line is an
+  error, so typos are caught when saving.
+- `-- driver: postgres` restricts a query to one database type.
+- The same file can run on all three databases if its SQL allows.
+- Caveats: an optional list cannot be tested with `IS NULL` (give it a
+  default instead). On MySQL, text is escaped for the default `sql_mode`;
+  with `NO_BACKSLASH_ESCAPES` backslashes in values arrive doubled (quotes
+  are still safe).
+
+In interactive mode: `\saved [PATTERN]`, `\run NAME [p=v ...]` (on the
+current connection), `\save NAME` (the last statement, opened in the
+editor) and `\edit NAME`.
+
 ## Output
 
 `-o table` (default), `-o plain` or `-o json`. The default can be changed
@@ -371,6 +423,7 @@ internal/protocol   request/response types, runtime paths
 internal/driver     database adapters (driver.go: interface, mssql.go, postgres.go, mysql.go)
 internal/output     table / plain / json rendering
 internal/repl       interactive mode (line editing, meta commands, pager)
+internal/saved      saved queries: files, settings, parameter rendering
 internal/sqlcomplete  SQL tokenizer + context-aware completion (pure, unit tested)
 internal/config     connection store
 nix/package.nix     the package

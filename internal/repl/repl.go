@@ -48,6 +48,7 @@ type REPL struct {
 	drv     driver.Driver
 	dialect sqlcomplete.Dialect
 	delim   string // statement delimiter, changed by DELIMITER (MySQL)
+	lastSQL string // last statement run, for \save
 
 	mu         sync.Mutex
 	catalog    *protocol.Catalog
@@ -290,9 +291,15 @@ func (r *REPL) execute(sql string) bool {
 			return true // only DELIMITER commands (or comments)
 		}
 	}
+	r.lastSQL = sql
+	return r.run(send)
+}
+
+// run sends SQL as-is and prints the result. It returns false on any error.
+func (r *REPL) run(sql string) bool {
 	ctx, stop := r.interruptible()
 	start := time.Now()
-	res, err := r.cl.QueryContext(ctx, r.cfg, r.name, send, client.QueryOptions{})
+	res, err := r.cl.QueryContext(ctx, r.cfg, r.name, sql, client.QueryOptions{})
 	elapsed := time.Since(start)
 	cancelled := ctx.Err() != nil
 	stop()
