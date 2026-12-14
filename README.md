@@ -145,11 +145,29 @@ any statement failed.
 
 ```sh
 dbc conn add NAME [flags]     # --host --port --user --database --param k=v ...
+dbc conn add NAME 'CONNECTION-STRING' [flags]
 dbc conn list                 # also shows which ones are open in the daemon
 dbc conn show NAME            # password masked
 dbc conn test NAME            # connect (or verify the open session)
 dbc conn rm NAME...           # also closes the open session
 ```
+
+A connection string can be given instead of (or together with) the flags.
+The database type is detected from it, it is split into the usual fields,
+and flags given explicitly override its parts:
+
+```sh
+dbc conn add app  'postgres://app@db.example.com/app?sslmode=require' --password-cmd 'pass show db/app'
+dbc conn add app2 'host=/run/postgresql dbname=app'                     # libpq keyword/value
+dbc conn add shop 'mysql://shop@db:3306/shop'  --ask-password            # also mariadb://
+dbc conn add shop2 'shop@tcp(db:3306)/shop?tls=true' --database shop_test
+dbc conn add crm  'Server=tcp:sql1,1433;Database=Crm;User Id=app;Encrypt=True' --ask-password
+dbc conn add crm2 'sqlserver://app@sql1/SQLEXPRESS?database=Crm'
+# jdbc:postgresql://, jdbc:mysql:// and jdbc:sqlserver:// strings work too
+```
+
+A password inside the string is stored in plain text like `--password`;
+leave it out to use `--password-cmd` or `--ask-password`.
 
 Ways to supply the password:
 
@@ -158,7 +176,7 @@ Ways to supply the password:
 | `--ask-password` | in config (plain text, mode 0600) | prompts once at `add` time |
 | `--password X` | in config (plain text, mode 0600) | ends up in shell history |
 | `--password-cmd 'pass show db/prod'` | only the command | run by the CLI, on your terminal, **only when a session has to be opened**, not on every query |
-| `--dsn 'sqlserver://…'` | the full DSN | overrides all other fields |
+| `--dsn 'sqlserver://…'` | the full DSN | passed to the driver verbatim; overrides all other fields |
 
 SQL Server specifics: `--host 'server\INSTANCE'` selects a named instance, and
 any [go-mssqldb parameter](https://github.com/microsoft/go-mssqldb#connection-parameters-and-dsn)

@@ -39,15 +39,35 @@ func newConnAddCmd() *cobra.Command {
 		test        bool
 	)
 	cmd := &cobra.Command{
-		Use:   "add NAME",
+		Use:   "add NAME [CONNECTION-STRING]",
 		Short: "Add (or with --force, replace) a named connection",
+		Long: `Add (or with --force, replace) a named connection.
+
+The connection can be described with flags, with a connection string, or
+both: flags given explicitly override the parts of the string. The database
+type is detected from the string where possible. Accepted strings:
+
+  postgres://user:pw@host:5432/db?sslmode=require    host=h port=5432 dbname=db user=u
+  mysql://user:pw@host:3306/db                       user:pw@tcp(host:3306)/db?tls=true
+  sqlserver://user:pw@host:1433/instance?database=db
+  Server=tcp:host,1433;Database=db;User Id=u;Password=pw
+  jdbc:postgresql://..., jdbc:mysql://..., jdbc:sqlserver://host:1433;databaseName=db
+
+The string is split into host, user, database, parameters, ... and stored
+that way. A password in it is stored in plain text; leave it out and use
+--password-cmd or --ask-password instead. --dsn stores a driver DSN verbatim.`,
 		Example: `  dbc conn add prod --host db.example.com --user app --database Sales --ask-password
+  dbc conn add app 'postgres://app@db.example.com/app?sslmode=require' --password-cmd 'pass show db/app'
+  dbc conn add shop 'Server=tcp:sql1,1433;Database=Shop;User Id=sa' --ask-password
   dbc conn add local --host 'localhost\SQLEXPRESS' --user sa --password-cmd 'pass show db/local'
   dbc conn add dev --host 127.0.0.1 --port 1433 --user sa --param encrypt=disable
   dbc conn add raw --dsn 'sqlserver://sa:secret@localhost?database=master'
   dbc conn add pg --driver postgres --host localhost --user app --database app --password-cmd 'pass show db/pg'
   dbc conn add pglocal --driver postgres --host /run/postgresql --database mydb`,
-		Args: cobra.ExactArgs(1),
+		Args: cobra.RangeArgs(1, 2),
+		ValidArgsFunction: func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			if err := config.ValidateName(name); err != nil {
@@ -60,6 +80,11 @@ func newConnAddCmd() *cobra.Command {
 			if _, exists := cfg.Connections[name]; exists && !force {
 				return fmt.Errorf("connection %q already exists (use --force to replace it)", name)
 			}
+			if len(args) == 2 {
+				if err := applyConnString(cmd, &c, args[1], askPassword); err != nil {
+					return err
+				}
+			}
 			drv, err := driver.Get(c.Driver)
 			if err != nil {
 				return err
@@ -69,7 +94,9 @@ func newConnAddCmd() *cobra.Command {
 				return errors.New("--password and --password-cmd are mutually exclusive")
 			}
 			if len(params) > 0 {
-				c.Params = map[string]string{}
+				if c.Params == nil {
+					c.Params = map[string]string{}
+				}
 				for _, p := range params {
 					k, v, ok := strings.Cut(p, "=")
 					if !ok || k == "" {
@@ -126,6 +153,41 @@ func newConnAddCmd() *cobra.Command {
 		return driver.Names(), cobra.ShellCompDirectiveNoFileComp
 	})
 	return cmd
+}
+
+// applyConnString fills the fields of c that were not given as flags from a
+// connection string.
+func applyConnString(cmd *cobra.Command, c *config.Connection, s string, askPassword bool) error {
+	f := cmd.Flags()
+	if c.DSN != "" {
+		return errors.New("give either a connection string or --dsn, not both")
+	}
+	hint := ""
+	if f.Changed("driver") {
+		hint = c.Driver
+	}
+	p, err := driver.ParseConnString(s, hint)
+	if err != nil {
+		return err
+	}
+	if p.Password != "" && !f.Changed("password") && (c.PasswordCmd != "" || askPassword) {
+		return errors.New("the connection string contains a password; remove it to use --password-cmd or --ask-password")
+	}
+	take := func(flag string, dst *string, v string) {
+		if !f.Changed(flag) {
+			*dst = v
+		}
+	}
+	take("driver", &c.Driver, p.Driver)
+	take("host", &c.Host, p.Host)
+	take("user", &c.User, p.User)
+	take("password", &c.Password, p.Password)
+	take("database", &c.Database, p.Database)
+	if !f.Changed("port") {
+		c.Port = p.Port
+	}
+	c.Params = p.Params // --param entries are applied on top
+	return nil
 }
 
 func readPassword(prompt string) (string, error) {
