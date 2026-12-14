@@ -347,6 +347,11 @@ go build .
 DBC_TEST_POSTGRES_DSN='postgres://postgres@localhost/postgres' go test ./internal/driver
 # ... and the MySQL ones (go-sql-driver DSN; MySQL 8.4 and MariaDB 11.4 tested):
 DBC_TEST_MYSQL_DSN='root:secret@tcp(127.0.0.1:3306)/test' go test ./internal/driver
+# ... and the SQL Server ones (not part of nix flake check; e.g. in a container):
+podman run -d --rm --name dbc-mssql -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=Dbc_Test_Pw1!' \
+  -p 127.0.0.1:14330:1433 mcr.microsoft.com/mssql/server:2022-latest
+DBC_TEST_MSSQL_DSN='sqlserver://sa:Dbc_Test_Pw1%21@127.0.0.1:14330?TrustServerCertificate=true' \
+  go test ./internal/driver
 
 # A fake in-memory database ("--driver fake") for trying out the CLI and the
 # interactive mode without a server:
