@@ -10,8 +10,8 @@ even an open transaction) carries over from one call to the next. Idle
 sessions are closed after a timeout, and the daemon exits by itself once
 nothing is left open. One daemon per user serves all connections.
 
-Supported databases: **Microsoft SQL Server** and **PostgreSQL** (MySQL
-planned; see [Adding a driver](#adding-a-driver)).
+Supported databases: **Microsoft SQL Server**, **PostgreSQL** and
+**MySQL/MariaDB** (see [Adding a driver](#adding-a-driver) for more).
 
 ## Quick start
 
@@ -29,6 +29,9 @@ echo "SELECT @@VERSION" | dbc q prod -o plain --no-header
 # PostgreSQL works the same way
 dbc conn add app --driver postgres --host localhost --user app --database app --password-cmd 'pass show db/app'
 dbc q app "SELECT * FROM users LIMIT 5"
+
+# ... and so does MySQL / MariaDB
+dbc conn add shop --driver mysql --host db --user shop --database shop --ask-password
 
 # 3. See what's open
 dbc status
@@ -92,7 +95,8 @@ prod:Sales> SELECT c.Name, o.Total
 
 - Statements can span several lines. Enter runs the statement once it ends
   with `;` (SQL Server also accepts a line containing only `GO` or `GO n`).
-  PostgreSQL `$$ … $$` bodies may contain `;`.
+  PostgreSQL `$$ … $$` bodies may contain `;`; in MySQL use `DELIMITER //`
+  as in the mysql client.
 - **Tab completion** is context aware and uses metadata (schemas, tables,
   views, columns with types, procedures, functions, databases) that the
   daemon caches per connection:
@@ -177,6 +181,20 @@ PostgreSQL specifics (`--driver postgres`, or `pg`/`postgresql`):
 - Completion follows the session's `search_path`; `SET search_path` refreshes
   it. Mixed-case names are offered quoted (`"Users"`); type `"U` to complete
   them.
+
+MySQL / MariaDB specifics (`--driver mysql`, or `mariadb`):
+
+- A `--host` starting with `/` is the path of a unix socket, e.g.
+  `--host /run/mysqld/mysqld.sock`. The default is `localhost:3306` over TCP.
+- `--param` takes [go-sql-driver options](https://github.com/go-sql-driver/mysql#parameters)
+  (`--param tls=true`) and session variables (`--param "sql_mode='ANSI'"`).
+- Scripts are split into statements like the mysql client does, including
+  `DELIMITER` for procedure and trigger bodies; each statement reports its
+  rows or `Query OK, N rows affected`. The first error stops the script.
+- Ctrl-C runs `KILL QUERY` for the statement: the session and any open
+  transaction survive.
+- Completion covers the current database (`USE` refreshes it); other
+  databases are offered as `db.` prefixes.
 
 ## Output
 
@@ -309,6 +327,8 @@ go build .
 # PostgreSQL integration tests run when a server is given (nix flake check
 # runs them against a throwaway server):
 DBC_TEST_POSTGRES_DSN='postgres://postgres@localhost/postgres' go test ./internal/driver
+# ... and the MySQL ones (go-sql-driver DSN; MySQL 8.4 and MariaDB 11.4 tested):
+DBC_TEST_MYSQL_DSN='root:secret@tcp(127.0.0.1:3306)/test' go test ./internal/driver
 
 # A fake in-memory database ("--driver fake") for trying out the CLI and the
 # interactive mode without a server:
@@ -325,7 +345,7 @@ internal/catalog    table listing / describe shared by CLI and REPL
 internal/client     talks to the daemon, spawns it on demand
 internal/daemon     session manager + unix socket server
 internal/protocol   request/response types, runtime paths
-internal/driver     database adapters (driver.go: interface, mssql.go, postgres.go)
+internal/driver     database adapters (driver.go: interface, mssql.go, postgres.go, mysql.go)
 internal/output     table / plain / json rendering
 internal/repl       interactive mode (line editing, meta commands, pager)
 internal/sqlcomplete  SQL tokenizer + context-aware completion (pure, unit tested)
@@ -367,5 +387,5 @@ type Driver interface {
 `driver.ScanResultSet` and `driver.GenericValue` cover the common work. A
 basic `Execute` is `QueryContext` followed by a `NextResultSet` loop. A driver
 that needs to configure the `*sql.DB` itself can also implement
-`driver.Opener` (postgres.go does, for notices and cancellation). Then add the
+`driver.Opener` (postgres.go and mysql.go do, for notices and cancellation). Then add the
 driver's import, and update `vendorHash`.

@@ -31,6 +31,11 @@ type Dialect struct {
 	// QualifyFunctions means user-defined functions must be called with
 	// their schema (as in T-SQL).
 	QualifyFunctions bool
+	// Lex holds the lexical rules (quoting, comments, escapes).
+	Lex Lex
+	// DelimiterCommand means "DELIMITER x" lines change the statement
+	// delimiter, as in the mysql client.
+	DelimiterCommand bool
 }
 
 // Completion groups (tags)
@@ -107,7 +112,7 @@ func (c *Completer) Complete(src string, cur int) Result {
 	if cur > len(src) {
 		cur = len(src)
 	}
-	toks := Tokenize(src)
+	toks := c.Dialect.Lex.Tokenize(src)
 
 	// Find the token touching the cursor.
 	at := -1
@@ -332,7 +337,7 @@ func (c *Completer) lookup(r TableRef) *protocol.Object {
 
 // Lookup resolves a possibly schema-qualified name ("dbo.T", "T").
 func (c *Completer) Lookup(name string) *protocol.Object {
-	toks := Tokenize(name)
+	toks := c.Dialect.Lex.Tokenize(name)
 	var parts []string
 	for _, t := range toks {
 		if t.IsIdent() {

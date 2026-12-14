@@ -47,6 +47,7 @@ type REPL struct {
 	name    string
 	drv     driver.Driver
 	dialect sqlcomplete.Dialect
+	delim   string // statement delimiter, changed by DELIMITER (MySQL)
 
 	mu         sync.Mutex
 	catalog    *protocol.Catalog
@@ -171,7 +172,7 @@ func (r *REPL) connect(name string) error {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	r.mu.Lock()
-	r.name, r.drv, r.dialect = name, drv, drv.Dialect()
+	r.name, r.drv, r.dialect, r.delim = name, drv, drv.Dialect(), ";"
 	r.catalog, r.catalogErr = nil, nil
 	r.catalogGen++
 	r.mu.Unlock()
@@ -256,7 +257,7 @@ func (r *REPL) isComplete(text string) bool {
 	case "exit", "quit", "help":
 		return true
 	}
-	return sqlcomplete.IsComplete(text, r.dialect.BatchSeparator)
+	return r.dialect.IsComplete(text, r.delim)
 }
 
 // handle runs one submitted command. It returns quit=true to leave the REPL
@@ -276,9 +277,22 @@ func (r *REPL) handle(text string) (quit, ok bool) {
 
 // execute runs SQL and prints the result. It returns false on any error.
 func (r *REPL) execute(sql string) bool {
+	send := sql
+	if r.dialect.DelimiterCommand {
+		// The server side starts every request with ";", so carry over a
+		// delimiter set earlier, and remember one set now.
+		if r.delim != ";" {
+			send = "DELIMITER " + r.delim + "\n" + sql
+		}
+		stmts, rest, final := r.dialect.Split(sql, r.delim)
+		r.delim = final
+		if len(stmts) == 0 && rest == "" {
+			return true // only DELIMITER commands (or comments)
+		}
+	}
 	ctx, stop := r.interruptible()
 	start := time.Now()
-	res, err := r.cl.QueryContext(ctx, r.cfg, r.name, sql, client.QueryOptions{})
+	res, err := r.cl.QueryContext(ctx, r.cfg, r.name, send, client.QueryOptions{})
 	elapsed := time.Since(start)
 	cancelled := ctx.Err() != nil
 	stop()
@@ -417,10 +431,10 @@ func (r *REPL) highlight(line []rune) string {
 	c := r.completer()
 	funcs := map[string]bool{}
 	for _, f := range r.dialect.Functions {
-		funcs[f] = true
+		funcs[strings.ToUpper(f)] = true
 	}
 	var b strings.Builder
-	for _, t := range sqlcomplete.Tokenize(src) {
+	for _, t := range r.dialect.Lex.Tokenize(src) {
 		color := ""
 		switch t.Kind {
 		case sqlcomplete.Word:

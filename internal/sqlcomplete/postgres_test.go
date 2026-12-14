@@ -17,6 +17,7 @@ var pgDialect = Dialect{
 	DefaultSchemas:  []string{"public"},
 	SystemSchemas:   []string{"pg_catalog"},
 	LowerCaseIdents: true,
+	Lex:             Lex{DollarQuotes: true},
 }
 
 var pgCatalog = &protocol.Catalog{

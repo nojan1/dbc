@@ -88,9 +88,25 @@ func isWordChar(r rune) bool {
 	return isWordStart(r) || r == '$' || unicode.IsDigit(r)
 }
 
+// Lex holds the lexical rules that differ between dialects.
+type Lex struct {
+	Brackets           bool // [ident] quoting (T-SQL)
+	DollarQuotes       bool // $$text$$ / $tag$text$tag$ strings (PostgreSQL)
+	DoubleQuoteStrings bool // "text" is a string, not an identifier (MySQL)
+	BackslashEscapes   bool // \' and \\ inside strings (MySQL)
+	HashComments       bool // # starts a comment to end of line (MySQL)
+}
+
+// Permissive accepts the union of the T-SQL and PostgreSQL rules; it is used
+// where no dialect is known.
+var Permissive = Lex{Brackets: true, DollarQuotes: true}
+
+// Tokenize splits src into tokens using the Permissive rules.
+func Tokenize(src string) []Token { return Permissive.Tokenize(src) }
+
 // Tokenize splits src into tokens. It never fails; unterminated constructs
 // extend to the end of input and are flagged.
-func Tokenize(src string) []Token {
+func (l Lex) Tokenize(src string) []Token {
 	var toks []Token
 	i := 0
 	emit := func(kind TokenKind, end int, unterminated bool) {
@@ -124,19 +140,29 @@ func Tokenize(src string) []Token {
 			} else {
 				emit(Comment, i+2+j+2, false)
 			}
+		case r == '#' && l.HashComments:
+			j := strings.IndexByte(src[i:], '\n')
+			if j < 0 {
+				emit(Comment, len(src), false)
+			} else {
+				emit(Comment, i+j, false)
+			}
 		case r == '\'':
-			end, ok := scanQuoted(src, i, '\'')
+			end, ok := l.scanString(src, i, '\'')
 			emit(String, end, !ok)
-		case r == '[':
+		case r == '[' && l.Brackets:
 			end, ok := scanQuoted(src, i, ']')
 			emit(Quoted, end, !ok)
+		case r == '"' && l.DoubleQuoteStrings:
+			end, ok := l.scanString(src, i, '"')
+			emit(String, end, !ok)
 		case r == '"':
 			end, ok := scanQuoted(src, i, '"')
 			emit(Quoted, end, !ok)
 		case r == '`':
 			end, ok := scanQuoted(src, i, '`')
 			emit(Quoted, end, !ok)
-		case r == '$' && dollarTag(src[i:]) != "":
+		case r == '$' && l.DollarQuotes && dollarTag(src[i:]) != "":
 			// PostgreSQL dollar quoting: $$...$$ or $tag$...$tag$
 			tag := dollarTag(src[i:])
 			j := strings.Index(src[i+len(tag):], tag)
@@ -168,6 +194,25 @@ func Tokenize(src string) []Token {
 	return toks
 }
 
+func (l Lex) scanString(src string, start int, closer byte) (int, bool) {
+	if !l.BackslashEscapes {
+		return scanQuoted(src, start, closer)
+	}
+	for j := start + 1; j < len(src); j++ {
+		switch src[j] {
+		case '\\':
+			j++
+		case closer:
+			if j+1 < len(src) && src[j+1] == closer {
+				j++
+				continue
+			}
+			return j + 1, true
+		}
+	}
+	return len(src), false
+}
+
 // scanQuoted returns the end offset of a quoted run starting at src[start]
 // and closed by closer (doubled closers are escapes).
 func scanQuoted(src string, start int, closer byte) (int, bool) {
@@ -186,32 +231,86 @@ func scanQuoted(src string, start int, closer byte) (int, bool) {
 }
 
 // IsComplete reports whether an interactive input buffer forms a complete
-// command: it ends with ';' (outside strings and comments), its last line is
-// a batch separator such as GO (if sep is non-empty), or it is a meta command
-// starting with a backslash.
+// command, using the Permissive rules and sep as batch separator (if any).
 func IsComplete(src, sep string) bool {
+	return Dialect{Lex: Permissive, BatchSeparator: sep}.IsComplete(src, ";")
+}
+
+// IsComplete reports whether an interactive input buffer forms a complete
+// command: it ends with the statement delimiter delim (";" if empty) outside
+// strings and comments, its last line is a batch separator such as GO, it is
+// a DELIMITER command (if the dialect has them), or it is a meta command
+// starting with a backslash.
+func (d Dialect) IsComplete(src, delim string) bool {
 	trimmed := strings.TrimSpace(src)
 	if trimmed == "" || strings.HasPrefix(trimmed, `\`) {
 		return true
 	}
-	if sep != "" {
+	if d.BatchSeparator != "" {
 		lines := strings.Split(trimmed, "\n")
-		if IsSeparatorLine(lines[len(lines)-1], sep) {
+		if IsSeparatorLine(lines[len(lines)-1], d.BatchSeparator) {
 			return true
 		}
 	}
-	toks := Tokenize(src)
-	for i := len(toks) - 1; i >= 0; i-- {
-		t := toks[i]
-		if t.Unterminated {
-			return false
+	_, rest, _ := d.Split(src, delim)
+	return rest == ""
+}
+
+// Split cuts a script into statements at the delimiter delim (";" if
+// empty), honouring strings, quoted identifiers and comments. If the dialect
+// has DELIMITER commands (MySQL), a line "DELIMITER //" at the start of a
+// statement switches the delimiter; such lines are not returned.
+//
+// It returns the complete statements without their delimiters, the trailing
+// text after the last delimiter ("" if it holds only spaces and comments),
+// and the delimiter in effect at the end.
+func (d Dialect) Split(src, delim string) (stmts []string, rest, final string) {
+	if delim == "" {
+		delim = ";"
+	}
+	start := 0    // start of the current statement
+	blank := true // the current statement holds only spaces and comments
+	for _, t := range d.Lex.Tokenize(src) {
+		if t.End <= start {
+			continue // consumed by a DELIMITER line
 		}
-		if t.Kind == Space || t.Kind == Comment {
+		switch t.Kind {
+		case Space, Comment:
+			continue
+		case String, Quoted:
+			blank = false
 			continue
 		}
-		return t.Is(';')
+		if blank && d.DelimiterCommand && t.Start >= start && t.Upper() == "DELIMITER" {
+			lineEnd := len(src)
+			if j := strings.IndexByte(src[t.End:], '\n'); j >= 0 {
+				lineEnd = t.End + j
+			}
+			if f := strings.Fields(src[t.End:lineEnd]); len(f) > 0 {
+				delim = f[0]
+			}
+			start = min(lineEnd+1, len(src))
+			continue
+		}
+		for p := max(t.Start, start); p < t.End; p++ {
+			if strings.HasPrefix(src[p:], delim) {
+				if blank {
+					// an empty statement (";;"): nothing to run
+				} else if stmt := strings.TrimSpace(src[start:p]); stmt != "" {
+					stmts = append(stmts, stmt)
+				}
+				start = p + len(delim)
+				p = start - 1
+				blank = true
+				continue
+			}
+			blank = false
+		}
 	}
-	return false
+	if !blank {
+		rest = strings.TrimSpace(src[start:])
+	}
+	return stmts, rest, delim
 }
 
 // IsSeparatorLine reports whether line is a batch separator ("GO", "GO 5").

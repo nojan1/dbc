@@ -100,6 +100,7 @@ func (postgresDriver) Dialect() sqlcomplete.Dialect {
 		DefaultSchemas:  []string{"public"},
 		SystemSchemas:   []string{"pg_catalog", "information_schema"},
 		LowerCaseIdents: true,
+		Lex:             sqlcomplete.Lex{DollarQuotes: true},
 	}
 }
 

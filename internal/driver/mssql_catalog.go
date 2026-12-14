@@ -134,6 +134,7 @@ func (mssqlDriver) Dialect() sqlcomplete.Dialect {
 		DefaultSchemas:   []string{"dbo"},
 		SystemSchemas:    []string{"sys", "INFORMATION_SCHEMA"},
 		QualifyFunctions: true,
+		Lex:              sqlcomplete.Lex{Brackets: true},
 	}
 }
 

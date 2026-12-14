@@ -15,6 +15,7 @@ var testDialect = Dialect{
 	BatchSeparator: "GO",
 	DefaultSchemas: []string{"dbo"},
 	SystemSchemas:  []string{"sys"},
+	Lex:            Lex{Brackets: true},
 }
 
 func col(name, typ string) protocol.CatalogColumn {

@@ -52,6 +52,30 @@
             '';
             checkFlags = [ "-run=Postgres" ];
           });
+
+        # Runs the test suite against a throwaway MariaDB server.
+        mysql-integration =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in
+          (mkDbc pkgs).overrideAttrs (old: {
+            pname = "dbc-mysql-integration";
+            nativeCheckInputs = (old.nativeCheckInputs or [ ]) ++ [ pkgs.mariadb ];
+            preCheck = (old.preCheck or "") + ''
+              db=$NIX_BUILD_TOP/mysql
+              mariadb-install-db --no-defaults --datadir=$db/data \
+                --auth-root-authentication-method=normal >/dev/null
+              mariadbd --no-defaults --datadir=$db/data --socket=$db/sock \
+                --skip-networking --pid-file=$db/pid &
+              for _ in $(seq 60); do [ -S $db/sock ] && break; sleep 0.5; done
+              mariadb --no-defaults -S $db/sock -uroot -e 'CREATE DATABASE IF NOT EXISTS test'
+              export DBC_TEST_MYSQL_DSN="root@unix($db/sock)/test"
+            '';
+            postCheck = (old.postCheck or "") + ''
+              kill $(cat $db/pid)
+            '';
+            checkFlags = [ "-run=MySQL" ];
+          });
       };
 
       devShells = forAllSystems (pkgs: {

@@ -22,7 +22,7 @@ buildGoModule {
 
   # Update after changing dependencies: set to lib.fakeHash, run
   # `nix build`, and copy the hash from the error message.
-  vendorHash = "sha256-OCNjowGskBD49SIc5wHAoz7+9IgKEcEywygszriNHCM=";
+  vendorHash = "sha256-nq+QI5//NDU5BGHO6wq8PK49327gnI4BmVxdQ5SoqIs=";
 
   env.CGO_ENABLED = 0;
   ldflags = [
