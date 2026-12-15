@@ -496,3 +496,7 @@ basic `Execute` is `QueryContext` followed by a `NextResultSet` loop. A driver
 that needs to configure the `*sql.DB` itself can also implement
 `driver.Opener` (postgres.go and mysql.go do, for notices and cancellation). Then add the
 driver's import, and update `vendorHash`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

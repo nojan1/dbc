@@ -43,6 +43,7 @@ buildGoModule {
   meta = {
     description = "Query databases through named connections kept open by a background daemon";
     mainProgram = "dbc";
+    license = lib.licenses.mit;
     platforms = lib.platforms.unix;
   };
 }

@@ -42,6 +42,17 @@ install -d "$pkg/usr/share/bash-completion/completions" \
 "$host_binary" completion zsh >"$pkg/usr/share/zsh/vendor-completions/_dbc"
 "$host_binary" completion fish >"$pkg/usr/share/fish/vendor_completions.d/dbc.fish"
 install -Dm644 "$root/README.md" "$pkg/usr/share/doc/dbc/README.md"
+{
+	echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
+	echo "Upstream-Name: dbc"
+	echo "Source: https://github.com/nojan1/dbc"
+	echo
+	echo "Files: *"
+	echo "Copyright: 2026 Niklas Hedlund"
+	echo "License: MIT"
+	sed -n '/^Permission/,$p' "$root/LICENSE" | sed 's/^$/./; s/^/ /'
+} >"$pkg/usr/share/doc/dbc/copyright"
+chmod 644 "$pkg/usr/share/doc/dbc/copyright"
 
 installed_size=$(du -sk --exclude=DEBIAN "$pkg" | cut -f1)
 install -d "$pkg/DEBIAN"
