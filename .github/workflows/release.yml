@@ -57,7 +57,10 @@ jobs:
             cp README.md LICENSE "dist/windows-$arch/"
           done
 
-      - name: Build Debian packages
+      - name: Install rpmbuild
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm
+
+      - name: Build Debian and RPM packages
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -68,13 +71,16 @@ jobs:
           done
           for arch in amd64 arm64; do
             scripts/build-deb.sh "$VERSION" "$arch" "dist/linux-$arch/dbc" dist/deb dist/linux-amd64/dbc
+            scripts/build-rpm.sh "$VERSION" "$arch" "dist/linux-$arch/dbc" dist/rpm dist/linux-amd64/dbc
           done
 
-      - name: Smoke-test the amd64 package
+      - name: Smoke-test the amd64 packages
         run: |
           sudo dpkg -i dist/deb/*_amd64.deb
           dbc --version
           test -f /usr/share/bash-completion/completions/dbc
+          docker run --rm -v "$PWD/dist/rpm:/rpm:ro" registry.fedoraproject.org/fedora:latest \
+            sh -c 'dnf install -y -q /rpm/*.x86_64.rpm && dbc --version && rpm -V dbc'
 
       - uses: actions/upload-artifact@v7
         with:
@@ -91,6 +97,11 @@ jobs:
           name: dbc-${{ steps.version.outputs.version }}-deb
           path: dist/deb/*.deb
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dbc-${{ steps.version.outputs.version }}-rpm
+          path: dist/rpm/*.rpm
+          if-no-files-found: error
 
       - name: Attach files to the release
         if: github.event_name == 'release'
@@ -103,6 +114,6 @@ jobs:
           for arch in amd64 arm64; do
             (cd "dist/windows-$arch" && zip -q "../release/dbc_${VERSION}_windows_${arch}.zip" dbc.exe README.md LICENSE)
           done
-          cp dist/deb/*.deb dist/release/
+          cp dist/deb/*.deb dist/rpm/*.rpm dist/release/
           (cd dist/release && sha256sum -- * >SHA256SUMS)
           gh release upload "$TAG" dist/release/* --clobber

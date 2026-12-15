@@ -25,6 +25,14 @@ completions): download `dbc_<version>_<arch>.deb` and install it with
 sudo apt install ./dbc_<version>_<arch>.deb
 ```
 
+**Fedora, RHEL, openSUSE and other RPM-based distributions** (x86_64 or
+aarch64; includes bash, zsh and fish completions): download
+`dbc-<version>-1.<arch>.rpm` and install it with
+
+```sh
+sudo dnf install ./dbc-<version>-1.<arch>.rpm
+```
+
 **Windows** (amd64 or arm64): download `dbc_<version>_windows_<arch>.zip`,
 extract `dbc.exe` and put it in a folder on your `PATH`. See
 [Windows](#windows) below for what differs there.
@@ -479,10 +487,10 @@ nix/module-test.nix evaluation test for the module (part of nix flake check)
 
 Publishing a GitHub release runs the "Release builds" workflow
 (`.github/workflows/release.yml`). It tests on Windows and Linux, builds the
-.deb packages (`scripts/build-deb.sh`) and the Windows zips, and attaches
-them to the release with a `SHA256SUMS` file. Started by hand
-(`gh workflow run release.yml`), it builds `0.0.0~dev+<commit>` versions and
-keeps them only as artifacts of the run.
+.deb and .rpm packages (`scripts/build-deb.sh`, `scripts/build-rpm.sh`) and
+the Windows zips, and attaches them to the release with a `SHA256SUMS` file.
+Started by hand (`gh workflow run release.yml`), it builds
+`0.0.0~dev+<commit>` versions and keeps them only as artifacts of the run.
 
 ### How a query flows
 
