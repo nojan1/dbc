@@ -2,6 +2,7 @@ package repl
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/nojan1/dbc/internal/catalog"
 	"github.com/nojan1/dbc/internal/output"
+	"github.com/nojan1/dbc/internal/platform"
 	"github.com/nojan1/dbc/internal/protocol"
 	"github.com/nojan1/dbc/internal/saved"
 	"github.com/nojan1/dbc/internal/sqlcomplete"
@@ -345,19 +347,23 @@ func (r *REPL) editSaved(cmd string, args []string) bool {
 	return true
 }
 
-// runPager pipes text through $DBC_PAGER, $PAGER or "less -SRFX".
+// runPager pipes text through $DBC_PAGER, $PAGER or the platform default
+// ("less -SRFX"; none on Windows).
 func runPager(text []byte) error {
 	pager := os.Getenv("DBC_PAGER")
 	if pager == "" {
 		pager = os.Getenv("PAGER")
 	}
 	if pager == "" {
+		if platform.DefaultPager == "" {
+			return errors.New("no pager configured")
+		}
 		if _, err := exec.LookPath("less"); err != nil {
 			return err
 		}
-		pager = "less -SRFX"
+		pager = platform.DefaultPager
 	}
-	cmd := exec.Command("sh", "-c", pager)
+	cmd := platform.Shell(pager)
 	cmd.Stdin = bytes.NewReader(text)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

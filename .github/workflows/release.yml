@@ -1,0 +1,91 @@
+name: Release builds
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+
+  build:
+    needs: test-windows
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test ./...
+
+      - name: Determine version
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -n "$TAG" ]; then
+            version="${TAG#v}"
+          else
+            version="0.0.0~dev+${GITHUB_SHA::7}"
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: Build Windows binaries
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for arch in amd64 arm64; do
+            GOOS=windows GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=$VERSION" \
+              -o "dist/windows-$arch/dbc.exe" .
+            cp README.md "dist/windows-$arch/"
+          done
+
+      - name: Build Debian packages
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=$VERSION" \
+              -o "dist/linux-$arch/dbc" .
+          done
+          for arch in amd64 arm64; do
+            scripts/build-deb.sh "$VERSION" "$arch" "dist/linux-$arch/dbc" dist/deb dist/linux-amd64/dbc
+          done
+
+      - name: Smoke-test the amd64 package
+        run: |
+          sudo dpkg -i dist/deb/*_amd64.deb
+          dbc --version
+          test -f /usr/share/bash-completion/completions/dbc
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dbc-${{ steps.version.outputs.version }}-windows-amd64
+          path: dist/windows-amd64/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dbc-${{ steps.version.outputs.version }}-windows-arm64
+          path: dist/windows-arm64/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dbc-${{ steps.version.outputs.version }}-deb
+          path: dist/deb/*.deb
+          if-no-files-found: error

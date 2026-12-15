@@ -28,6 +28,7 @@ import (
 	"time"
 
 	dbdriver "github.com/nojan1/dbc/internal/driver"
+	"github.com/nojan1/dbc/internal/platform"
 	"github.com/nojan1/dbc/internal/protocol"
 )
 
@@ -90,8 +91,8 @@ func (s *Server) Run(dir string) error {
 		return err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+	if err := platform.TryLock(lock); err != nil {
+		if errors.Is(err, platform.ErrLocked) {
 			s.Logger.Printf("another daemon is already running")
 			return nil
 		}
@@ -104,7 +105,7 @@ func (s *Server) Run(dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Chmod(sock, 0o600); err != nil {
+	if err := platform.RestrictFile(sock); err != nil {
 		ln.Close()
 		return err
 	}

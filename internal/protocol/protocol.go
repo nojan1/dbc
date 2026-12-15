@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/nojan1/dbc/internal/platform"
 )
 
 // Version is bumped whenever the wire format changes incompatibly. A client
@@ -165,7 +167,7 @@ func RuntimeDir() (string, error) {
 	} else if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
 		dir = filepath.Join(d, "dbc")
 	} else {
-		dir = filepath.Join(os.TempDir(), fmt.Sprintf("dbc-%d", os.Getuid()))
+		dir = filepath.Join(os.TempDir(), platform.RuntimeDirName())
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err

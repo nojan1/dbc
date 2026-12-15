@@ -8,12 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/nojan1/dbc/internal/platform"
 )
 
 // DefaultIdleTimeout is used when neither the connection nor the global
@@ -175,7 +176,7 @@ func (c *Connection) ResolvePassword() (string, error) {
 	if c.PasswordCmd == "" {
 		return c.Password, nil
 	}
-	cmd := exec.Command("sh", "-c", c.PasswordCmd)
+	cmd := platform.Shell(c.PasswordCmd)
 	cmd.Stdin = os.Stdin
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()

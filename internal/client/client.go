@@ -9,11 +9,11 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"syscall"
 	"time"
 
 	"github.com/nojan1/dbc/internal/config"
 	"github.com/nojan1/dbc/internal/driver"
+	"github.com/nojan1/dbc/internal/platform"
 	"github.com/nojan1/dbc/internal/protocol"
 )
 
@@ -157,13 +157,13 @@ func (c *Client) spawn() error {
 
 	cmd := exec.Command(exe, "daemon", "run", "--idle-timeout", c.IdleTimeout.String())
 	cmd.Env = append(os.Environ(), "DBC_RUNTIME_DIR="+c.Dir)
-	cmd.Dir = "/"
+	cmd.Dir = os.TempDir()
 	cmd.Stdin = devnull
 	cmd.Stdout = logf
 	cmd.Stderr = logf
 	// Detach from the terminal's session so Ctrl-C or closing the shell
 	// does not take the daemon down.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	platform.Detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

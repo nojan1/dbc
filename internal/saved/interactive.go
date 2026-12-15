@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 
+	"github.com/nojan1/dbc/internal/platform"
 	"github.com/nojan1/dbc/internal/sqlcomplete"
 )
 
@@ -85,15 +85,9 @@ func Edit(name, text string, refuseUnchanged bool, lexFor func(*Query) sqlcomple
 }
 
 func runEditor(path string) error {
-	editor := os.Getenv("VISUAL")
-	if editor == "" {
-		editor = os.Getenv("EDITOR")
-	}
-	if editor == "" {
-		editor = "vi"
-	}
-	// Through sh, so EDITOR may carry arguments ("code --wait").
-	cmd := exec.Command("sh", "-c", editor+` "$1"`, "sh", path)
+	editor := platform.Editor()
+	// Through the shell, so EDITOR may carry arguments ("code --wait").
+	cmd := platform.ShellWithFile(editor, path)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("editor %q: %w", editor, err)

@@ -334,6 +334,33 @@ Things to know:
 The runtime directory is created with mode 0700 and the socket with 0600, so
 only your user can reach the open sessions.
 
+## Installing from a release
+
+Each published GitHub release builds, through the "Release builds" workflow
+(`.github/workflows/release.yml`):
+
+- `dbc_<version>_amd64.deb` and `dbc_<version>_arm64.deb` for Debian and
+  Ubuntu, with bash, zsh and fish completions included
+  (`sudo apt install ./dbc_<version>_amd64.deb`);
+- `dbc.exe` for Windows on amd64 and arm64.
+
+They are attached to the workflow run as artifacts. Open the run from the
+repository's Actions tab to download them. The workflow can also be started
+by hand (`gh workflow run release.yml`); those builds are versioned
+`0.0.0~dev+<commit>`.
+
+### Windows
+
+dbc runs on Windows 10 (version 1803) and later, which have the Unix-domain
+sockets the daemon uses. On Windows:
+
+- the config is in `%AppData%\dbc\config.json`;
+- the daemon's files are in `%TEMP%\dbc\`;
+- `password_cmd` runs through `cmd /C`;
+- the editor for saved queries defaults to `notepad` (`$VISUAL` and
+  `$EDITOR` are honoured);
+- the interactive pager is off unless `$DBC_PAGER` or `$PAGER` is set.
+
 ## Nix / NixOS
 
 ```sh
