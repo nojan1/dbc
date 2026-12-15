@@ -344,10 +344,11 @@ Each published GitHub release builds, through the "Release builds" workflow
   (`sudo apt install ./dbc_<version>_amd64.deb`);
 - `dbc.exe` for Windows on amd64 and arm64.
 
-They are attached to the workflow run as artifacts. Open the run from the
-repository's Actions tab to download them. The workflow can also be started
-by hand (`gh workflow run release.yml`); those builds are versioned
-`0.0.0~dev+<commit>`.
+They are attached to the release as downloadable files (the Windows builds as
+`dbc_<version>_windows_<arch>.zip`), together with a `SHA256SUMS` file. The
+workflow can also be started by hand (`gh workflow run release.yml`). Those
+builds are versioned `0.0.0~dev+<commit>` and kept only as artifacts of the
+workflow run.
 
 ### Windows
 

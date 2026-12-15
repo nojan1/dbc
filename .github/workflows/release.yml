@@ -21,6 +21,8 @@ jobs:
   build:
     needs: test-windows
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # to attach the files to the release
     env:
       CGO_ENABLED: "0"
     steps:
@@ -89,3 +91,18 @@ jobs:
           name: dbc-${{ steps.version.outputs.version }}-deb
           path: dist/deb/*.deb
           if-no-files-found: error
+
+      - name: Attach files to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist/release
+          for arch in amd64 arm64; do
+            (cd "dist/windows-$arch" && zip -q "../release/dbc_${VERSION}_windows_${arch}.zip" dbc.exe README.md LICENSE)
+          done
+          cp dist/deb/*.deb dist/release/
+          (cd dist/release && sha256sum -- * >SHA256SUMS)
+          gh release upload "$TAG" dist/release/* --clobber
