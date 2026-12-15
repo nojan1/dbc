@@ -13,6 +13,47 @@ nothing is left open. One daemon per user serves all connections.
 Supported databases: **Microsoft SQL Server**, **PostgreSQL** and
 **MySQL/MariaDB** (see [Adding a driver](#adding-a-driver) for more).
 
+## Install
+
+Download a build from the
+[releases page](https://github.com/nojan1/dbc/releases/latest).
+
+**Debian and Ubuntu** (amd64 or arm64; includes bash, zsh and fish
+completions):
+
+```sh
+curl -LO https://github.com/nojan1/dbc/releases/download/v0.1.0/dbc_0.1.0_amd64.deb
+sudo apt install ./dbc_0.1.0_amd64.deb
+```
+
+**Windows** (amd64 or arm64): download `dbc_<version>_windows_<arch>.zip`,
+extract `dbc.exe` and put it in a folder on your `PATH`. See
+[Windows](#windows) below for what differs there.
+
+Each release also has a `SHA256SUMS` file for checking the downloads
+(`sha256sum -c SHA256SUMS --ignore-missing`).
+
+**Nix / NixOS:** `nix run github:nojan1/dbc`, or see
+[Nix / NixOS](#nix--nixos) for the flake and the NixOS module.
+
+**From source** (Go 1.26 or later):
+
+```sh
+go install github.com/nojan1/dbc@latest
+```
+
+### Windows
+
+dbc runs on Windows 10 (version 1803) and later, which have the Unix-domain
+sockets the daemon uses. On Windows:
+
+- the config is in `%AppData%\dbc\config.json`;
+- the daemon's files are in `%TEMP%\dbc\`;
+- `password_cmd` runs through `cmd /C`;
+- the editor for saved queries defaults to `notepad` (`$VISUAL` and
+  `$EDITOR` are honoured);
+- the interactive pager is off unless `$DBC_PAGER` or `$PAGER` is set.
+
 ## Quick start
 
 ```sh
@@ -334,34 +375,6 @@ Things to know:
 The runtime directory is created with mode 0700 and the socket with 0600, so
 only your user can reach the open sessions.
 
-## Installing from a release
-
-Each published GitHub release builds, through the "Release builds" workflow
-(`.github/workflows/release.yml`):
-
-- `dbc_<version>_amd64.deb` and `dbc_<version>_arm64.deb` for Debian and
-  Ubuntu, with bash, zsh and fish completions included
-  (`sudo apt install ./dbc_<version>_amd64.deb`);
-- `dbc.exe` for Windows on amd64 and arm64.
-
-They are attached to the release as downloadable files (the Windows builds as
-`dbc_<version>_windows_<arch>.zip`), together with a `SHA256SUMS` file. The
-workflow can also be started by hand (`gh workflow run release.yml`). Those
-builds are versioned `0.0.0~dev+<commit>` and kept only as artifacts of the
-workflow run.
-
-### Windows
-
-dbc runs on Windows 10 (version 1803) and later, which have the Unix-domain
-sockets the daemon uses. On Windows:
-
-- the config is in `%AppData%\dbc\config.json`;
-- the daemon's files are in `%TEMP%\dbc\`;
-- `password_cmd` runs through `cmd /C`;
-- the editor for saved queries defaults to `notepad` (`$VISUAL` and
-  `$EDITOR` are honoured);
-- the interactive pager is off unless `$DBC_PAGER` or `$PAGER` is set.
-
 ## Nix / NixOS
 
 ```sh
@@ -462,6 +475,15 @@ nix/package.nix     the package
 nix/module.nix      NixOS module (programs.dbc)
 nix/module-test.nix evaluation test for the module (part of nix flake check)
 ```
+
+### Releases
+
+Publishing a GitHub release runs the "Release builds" workflow
+(`.github/workflows/release.yml`). It tests on Windows and Linux, builds the
+.deb packages (`scripts/build-deb.sh`) and the Windows zips, and attaches
+them to the release with a `SHA256SUMS` file. Started by hand
+(`gh workflow run release.yml`), it builds `0.0.0~dev+<commit>` versions and
+keeps them only as artifacts of the run.
 
 ### How a query flows
 
