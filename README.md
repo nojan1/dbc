@@ -19,11 +19,10 @@ Download a build from the
 [releases page](https://github.com/nojan1/dbc/releases/latest).
 
 **Debian and Ubuntu** (amd64 or arm64; includes bash, zsh and fish
-completions):
+completions): download `dbc_<version>_<arch>.deb` and install it with
 
 ```sh
-curl -LO https://github.com/nojan1/dbc/releases/download/v0.1.0/dbc_0.1.0_amd64.deb
-sudo apt install ./dbc_0.1.0_amd64.deb
+sudo apt install ./dbc_<version>_<arch>.deb
 ```
 
 **Windows** (amd64 or arm64): download `dbc_<version>_windows_<arch>.zip`,
