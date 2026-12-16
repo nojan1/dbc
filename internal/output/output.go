@@ -1,4 +1,5 @@
-// Package output renders result sets as table, plain (TSV), CSV or JSON.
+// Package output renders result sets as table, plain (TSV), CSV, JSON or
+// through a user template (formatstring:...).
 package output
 
 import (
@@ -33,18 +34,22 @@ type Options struct {
 	MaxWidth int
 }
 
-// Validate checks the format name.
+// Validate checks the format name, and the template of a formatstring.
 func Validate(format string) error {
+	if format == FormatString || IsFormatString(format) {
+		return validateFormatString(format)
+	}
 	for _, f := range Formats {
 		if f == format {
 			return nil
 		}
 	}
-	return fmt.Errorf("unknown output format %q (use %s)", format, strings.Join(Formats, ", "))
+	return fmt.Errorf("unknown output format %q (use %s or formatstring:TEMPLATE)", format, strings.Join(Formats, ", "))
 }
 
 // Write renders all result sets to w. Multiple sets are separated by a blank
-// line (table, plain, csv) or emitted as consecutive JSON documents (json).
+// line (table, plain, csv), emitted as consecutive JSON documents (json) or
+// simply follow each other (formatstring).
 func Write(w io.Writer, sets []protocol.ResultSet, opts Options) error {
 	for i, rs := range sets {
 		if err := WriteOne(w, rs, i == 0, opts); err != nil {
@@ -56,6 +61,9 @@ func Write(w io.Writer, sets []protocol.ResultSet, opts Options) error {
 
 // WriteOne renders a single set, e.g. for interleaving with messages.
 func WriteOne(w io.Writer, rs protocol.ResultSet, first bool, opts Options) error {
+	if IsFormatString(opts.Format) {
+		return writeFormatString(w, rs, opts.Format)
+	}
 	if !first && opts.Format != JSON {
 		fmt.Fprintln(w)
 	}

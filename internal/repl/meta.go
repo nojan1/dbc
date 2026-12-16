@@ -29,7 +29,8 @@ Meta commands:
   \dt [PATTERN]        list tables and views (PATTERN may use * and ?)
   \df [PATTERN]        list procedures and functions
   \d NAME              describe a table or view
-  \o [FORMAT]          show or set output format: table, plain, csv, json
+  \o [FORMAT]          show or set output format: table, plain, csv, json,
+                       or formatstring:TEMPLATE ({1} or {column} per row)
   \timing              toggle query timing
   \pager               toggle paging of long output
   \refresh             reload table/column metadata for completion
@@ -236,6 +237,7 @@ func (r *REPL) completeMeta(src string) sqlcomplete.Result {
 			for _, f := range output.Formats {
 				cands = append(cands, sqlcomplete.Candidate{Value: f, Tag: "formats"})
 			}
+			cands = append(cands, sqlcomplete.Candidate{Value: output.FormatString + ":", Description: "{1} or {column} per row", Tag: "formats"})
 		case `\run`, `\edit`, `\save`:
 			list, _ := saved.List()
 			for _, q := range list {

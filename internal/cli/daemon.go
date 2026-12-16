@@ -247,7 +247,7 @@ func newConfigCmd() *cobra.Command {
 	})
 	cmd.AddCommand(&cobra.Command{
 		Use:       "set KEY VALUE",
-		Short:     "Set a global setting: idle_timeout (e.g. 30m) or output (table|plain|json)",
+		Short:     "Set a global setting: idle_timeout (e.g. 30m) or output (table|plain|csv|json|formatstring:TEMPLATE)",
 		Args:      cobra.ExactArgs(2),
 		ValidArgs: []string{"idle_timeout", "output"},
 		RunE: func(cmd *cobra.Command, args []string) error {

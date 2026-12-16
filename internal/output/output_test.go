@@ -142,3 +142,63 @@ func TestCSV(t *testing.T) {
 		t.Error("header not dropped")
 	}
 }
+
+func TestFormatString(t *testing.T) {
+	rs := protocol.ResultSet{
+		Columns: []protocol.Column{{Name: "Id"}, {Name: "Customer Name"}, {Name: "note"}},
+		Rows: [][]any{
+			{json.Number("1"), "Ada", nil},
+			{json.Number("2"), "Bob\tby", "x"},
+		},
+	}
+	cases := []struct{ tmpl, want string }{
+		{"{1}: {2}", "1: Ada\n2: Bob\tby\n"},
+		{"{Customer Name} ({id})", "Ada (1)\nBob\tby (2)\n"},
+		{"[{note}]", "[]\n[x]\n"},
+		{`{{{1}}}\t{{}}\n`, "{1}\t{}\n\n{2}\t{}\n\n"},
+		{`C:\dir\{1}`, "C:\\dir\\1\nC:\\dir\\2\n"},
+		{"no placeholders", "no placeholders\nno placeholders\n"},
+	}
+	for _, c := range cases {
+		format := "formatstring:" + c.tmpl
+		if err := Validate(format); err != nil {
+			t.Fatalf("%q: %v", c.tmpl, err)
+		}
+		var b bytes.Buffer
+		if err := Write(&b, []protocol.ResultSet{rs, rs}, Options{Format: format}); err != nil {
+			t.Fatalf("%q: %v", c.tmpl, err)
+		}
+		if got := b.String(); got != c.want+c.want {
+			t.Errorf("%q:\n got %q\nwant %q", c.tmpl, got, c.want+c.want)
+		}
+	}
+}
+
+func TestFormatStringErrors(t *testing.T) {
+	for _, f := range []string{"formatstring", "formatstring:{1", "formatstring:1}", "formatstring:{}", "formatstring:{0}", "formatstring:{a{b}"} {
+		if err := Validate(f); err == nil {
+			t.Errorf("Validate(%q): expected an error", f)
+		}
+	}
+	rs := protocol.ResultSet{Columns: []protocol.Column{{Name: "a"}, {Name: "A"}}, Rows: [][]any{{"x", "y"}}}
+	for tmpl, want := range map[string]string{
+		"{3}":    "has 2 column(s)",
+		"{b}":    `no column named "b"`,
+		"{A}{a}": "",
+		"{a}{A}": "",
+	} {
+		var b bytes.Buffer
+		err := Write(&b, []protocol.ResultSet{rs}, Options{Format: "formatstring:" + tmpl})
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%q: %v", tmpl, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
+			t.Errorf("%q: got %v, want error containing %q", tmpl, err, want)
+		}
+	}
+	// Ambiguous case-insensitive match.
+	rs.Columns = []protocol.Column{{Name: "Ab"}, {Name: "aB"}}
+	if err := Write(&bytes.Buffer{}, []protocol.ResultSet{rs}, Options{Format: "formatstring:{ab}"}); err == nil || !strings.Contains(err.Error(), "several") {
+		t.Errorf("ambiguous: got %v", err)
+	}
+}

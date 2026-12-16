@@ -70,9 +70,18 @@ their idle timeout, and the daemon exits once nothing is left open.`,
 
 // outputFlag registers -o/--output on cmd.
 func outputFlag(cmd *cobra.Command, dst *string) {
-	cmd.Flags().StringVarP(dst, "output", "o", "", "output format: "+strings.Join(output.Formats, ", ")+" (default from config, $DBC_OUTPUT, or table)")
-	_ = cmd.RegisterFlagCompletionFunc("output", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
-		return output.Formats, cobra.ShellCompDirectiveNoFileComp
+	cmd.Flags().StringVarP(dst, "output", "o", "", "output format: "+strings.Join(output.Formats, ", ")+`, or formatstring:TEMPLATE with {1} or {column} placeholders (default from config, $DBC_OUTPUT, or table)`)
+	_ = cmd.RegisterFlagCompletionFunc("output", func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		// The template is typed after "formatstring:", so complete that
+		// without a trailing space.
+		fs := output.FormatString + ":"
+		if toComplete != "" && strings.HasPrefix(fs, toComplete) {
+			return []string{fs}, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+		}
+		if output.IsFormatString(toComplete) {
+			return nil, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveNoSpace
+		}
+		return append(append([]string{}, output.Formats...), fs), cobra.ShellCompDirectiveNoFileComp
 	})
 }
 

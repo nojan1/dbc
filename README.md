@@ -316,8 +316,9 @@ editor) and `\edit NAME`.
 
 ## Output
 
-`-o table` (default), `-o plain`, `-o csv` or `-o json`. The default can be changed
-with `dbc config set output json` or `$DBC_OUTPUT`.
+`-o table` (default), `-o plain`, `-o csv`, `-o json` or
+`-o "formatstring:TEMPLATE"`. The default can be changed with
+`dbc config set output json` or `$DBC_OUTPUT`.
 
 - **table**: aligned, numbers right-aligned, `NULL` shown as `NULL`.
   `-w N` truncates wide cells.
@@ -332,6 +333,20 @@ with `dbc config set output json` or `$DBC_OUTPUT`.
   Numbers (including `DECIMAL`/`MONEY`) stay exact JSON numbers. Several
   result sets give several consecutive JSON documents, which `jq` reads
   natively.
+- **formatstring:TEMPLATE**: prints each row through a template, one line per
+  row, with no header:
+
+  ```sh
+  dbc q prod -o "formatstring:{Name} <{Email}>" "SELECT * FROM dbo.Customers"
+  dbc q prod -o "formatstring:Column 1 has value {1}" "SELECT ..."
+  ```
+
+  `{N}` is the Nth column (from 1) and `{name}` a column by name (exact case
+  first, then case-insensitive). `{{` and `}}` are literal braces, and `\t`,
+  `\n` and `\\` give a tab, a newline and a backslash. Values are written as
+  they are, and NULL becomes an empty string. Unknown columns are an error.
+  Placeholders use braces rather than `$1` so the template survives double
+  quotes in the shell.
 
 Result sets go to stdout. Messages (PRINT output, `(n rows affected)` in table
 mode, and errors) go to stderr, in the order the server produced them. The
